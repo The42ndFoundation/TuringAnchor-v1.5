@@ -1,0 +1,21 @@
+html.ta-selection-mode,
+html.ta-selection-mode body,
+html.ta-selection-mode body * {
+  cursor: crosshair !important;
+  user-select: none !important;
+}
+
+#ta-root {
+  --ta-scroll-gutter-width: 88px;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  pointer-events: none;
+  font-family: "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+}
+
+@media (max-width: 640px) {
+  #ta-root {
+    --ta-scroll-gutter-width: 64px;
+  }
+}

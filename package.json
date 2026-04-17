@@ -1,0 +1,8 @@
+{
+  "name": "turinganchor",
+  "version": "1.0.0",
+  "description": "Unpacked Chrome extension for region-based translation and screenshot-assisted image/PDF translation.",
+  "scripts": {
+    "check:syntax": "node --check background.js && node --check content.js && node --check options.js && node --check pdf-scroll-bridge.js"
+  }
+}

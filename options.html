@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TuringAnchor Options</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Arial, sans-serif;
+        background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
+        color: #0f172a;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+      }
+
+      main {
+        max-width: 720px;
+        margin: 48px auto;
+        padding: 0 20px 32px;
+      }
+
+      .card {
+        background: rgba(255, 255, 255, 0.96);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 20px;
+        box-shadow: 0 18px 48px rgba(15, 23, 42, 0.12);
+        padding: 28px;
+      }
+
+      h1 {
+        margin: 0 0 10px;
+        font-size: 32px;
+        line-height: 1.1;
+      }
+
+      p {
+        margin: 0 0 24px;
+        color: #475569;
+        line-height: 1.6;
+      }
+
+      .callout {
+        margin: 0 0 24px;
+        padding: 14px 16px;
+        border-radius: 16px;
+        background: #eff6ff;
+        color: #1e3a8a;
+        line-height: 1.6;
+      }
+
+      form {
+        display: grid;
+        gap: 20px;
+      }
+
+      label {
+        display: grid;
+        gap: 8px;
+        font-weight: 600;
+      }
+
+      .provider-group {
+        display: grid;
+        gap: 16px;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 16px;
+        background: #f8fafc;
+      }
+
+      .provider-group[hidden] {
+        display: none;
+      }
+
+      .help {
+        margin: -2px 0 0;
+        font-size: 13px;
+        line-height: 1.5;
+        color: #64748b;
+      }
+
+      input,
+      select,
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #cbd5e1;
+        border-radius: 12px;
+        padding: 12px 14px;
+        font: inherit;
+        color: inherit;
+        background: #ffffff;
+      }
+
+      textarea {
+        min-height: 96px;
+        resize: vertical;
+      }
+
+      .checkbox-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        font-weight: 600;
+      }
+
+      .checkbox-row input {
+        width: 18px;
+        height: 18px;
+        margin-top: 2px;
+      }
+
+      button {
+        justify-self: start;
+        border: 0;
+        border-radius: 999px;
+        background: #2563eb;
+        color: #ffffff;
+        font: inherit;
+        font-weight: 700;
+        padding: 12px 20px;
+        cursor: pointer;
+      }
+
+      button:hover {
+        background: #1d4ed8;
+      }
+
+      .status {
+        min-height: 24px;
+        margin-top: 6px;
+        font-size: 14px;
+        color: #047857;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="card">
+        <h1>TuringAnchor Options</h1>
+        <p>Choose a translation provider, store only your own credentials, and use screenshot-based Vision translation for images or PDF regions when your selected provider supports it.</p>
+        <div class="callout">Quick start: TuringAnchor defaults to <strong>MyMemory</strong> so you can test text-region translation immediately. Image and PDF translation still require a vision-capable provider or a manual Vision override below.</div>
+        <form id="options-form">
+          <label for="provider">
+            Translation provider
+            <select id="provider" name="provider">
+              <optgroup label="Official Native Support (Zero-Config)">
+                <option value="gemini">Google Gemini</option>
+                <option value="zhipu">Zhipu AI (BigModel)</option>
+                <option value="openai-v1">OpenAI Official (gpt-4o-mini)</option>
+                <option value="claude">Anthropic Claude (3.5 Sonnet)</option>
+                <option value="qwen">Alibaba Qwen (DashScope)</option>
+                <option value="minimax">MiniMax (China)</option>
+              </optgroup>
+              <optgroup label="Standard Translation">
+                <option value="mymemory">MyMemory (Free/Basic)</option>
+                <option value="google">Google Cloud Translation (v2)</option>
+                <option value="libretranslate">LibreTranslate (Self-hosted)</option>
+              </optgroup>
+              <optgroup label="Advanced / Universal">
+                <option value="openai">Custom OpenAI-compatible Proxy</option>
+              </optgroup>
+            </select>
+          </label>
+
+          <label for="source-language">
+            Source language
+            <input id="source-language" name="source-language" type="text" autocomplete="off" value="auto" placeholder="auto or en / ja / fr" spellcheck="false">
+            <span class="help">Use <code>auto</code> for providers that support auto-detection. With MyMemory, TuringAnchor will make a best-effort guess when left on <code>auto</code>, but a concrete source language such as <code>en</code> or <code>ja</code> is still more reliable.</span>
+          </label>
+
+          <label for="target-language">
+            Target language
+            <select id="target-language" name="target-language">
+              <option value="en">English</option>
+              <option value="zh-CN">Simplified Chinese</option>
+              <option value="ja">Japanese</option>
+              <option value="fr">French</option>
+              <option value="es">Spanish</option>
+              <option value="de">German</option>
+              <option value="ko">Korean</option>
+              <option value="it">Italian</option>
+              <option value="pt">Portuguese</option>
+              <option value="ru">Russian</option>
+            </select>
+          </label>
+
+          <section class="provider-group" data-provider-group="google" hidden>
+            <label for="google-api-key">
+              Google Cloud Translation API key
+              <input id="google-api-key" name="google-api-key" type="password" autocomplete="off" placeholder="AIza..." spellcheck="false">
+            </label>
+            <p class="help">Uses Cloud Translation Basic v2.</p>
+          </section>
+
+          <section class="provider-group" data-provider-group="libretranslate" hidden>
+            <label for="libre-endpoint">
+              LibreTranslate endpoint
+              <input id="libre-endpoint" name="libre-endpoint" type="text" autocomplete="off" placeholder="http://127.0.0.1:5050" spellcheck="false">
+            </label>
+            <label for="libre-api-key">
+              LibreTranslate API key
+              <input id="libre-api-key" name="libre-api-key" type="text" autocomplete="off" placeholder="Optional for self-hosted instances" spellcheck="false">
+            </label>
+            <p class="help">Self-hosted LibreTranslate usually works without an API key.</p>
+          </section>
+
+          <section class="provider-group" data-provider-group="mymemory" hidden>
+            <label for="mymemory-email">
+              Contact email for MyMemory
+              <input id="mymemory-email" name="mymemory-email" type="email" autocomplete="email" placeholder="Optional but recommended" spellcheck="false">
+            </label>
+            <p class="help">Adding an email can raise the free usage allowance on MyMemory. This option is best for text-only translation; image/PDF translation needs a vision-capable provider.</p>
+          </section>
+
+          <section class="provider-group" data-provider-group="gemini" hidden>
+            <label for="gemini-api-key">
+              Gemini API key
+              <input id="gemini-api-key" name="gemini-api-key" type="password" autocomplete="off" placeholder="AIza..." spellcheck="false">
+            </label>
+            <label for="gemini-model">
+              Model name
+              <input id="gemini-model" name="gemini-model" type="text" autocomplete="off" placeholder="gemini-1.5-flash" spellcheck="false">
+            </label>
+            <p class="help">Get your API key from <a href="https://aistudio.google.com/" target="_blank">Google AI Studio</a>. Uses the OpenAI-compatible endpoint.</p>
+          </section>
+
+          <section class="provider-group" data-provider-group="zhipu" hidden>
+            <label for="zhipu-api-key">
+              Zhipu API key
+              <input id="zhipu-api-key" name="zhipu-api-key" type="password" autocomplete="off" placeholder="Your Zhipu/BigModel API Key" spellcheck="false">
+            </label>
+            <label for="zhipu-model">
+              Model name
+              <input id="zhipu-model" name="zhipu-model" type="text" autocomplete="off" placeholder="glm-4v" spellcheck="false">
+            </label>
+            <p class="help">Get your API key from <a href="https://bigmodel.cn/" target="_blank">BigModel.cn</a>. Pre-configured for OpenAI-compatible V4 API.</p>
+          </section>
+
+          <section class="provider-group" data-provider-group="openai-v1" hidden>
+            <label for="openai-api-key">
+              OpenAI API key
+              <input id="openai-api-key" name="openai-api-key" type="password" autocomplete="off" placeholder="sk-..." spellcheck="false">
+            </label>
+            <label for="openai-model">
+              Model name
+              <input id="openai-model" name="openai-model" type="text" autocomplete="off" placeholder="gpt-4o-mini" spellcheck="false">
+            </label>
+            <p class="help">Direct connection to <code>api.openai.com</code>. Default model: <code>gpt-4o-mini</code>.</p>
+          </section>
+
+          <section class="provider-group" data-provider-group="claude" hidden>
+            <label for="claude-api-key">
+              Anthropic API key
+              <input id="claude-api-key" name="claude-api-key" type="password" autocomplete="off" placeholder="sk-ant-..." spellcheck="false">
+            </label>
+            <label for="claude-model">
+              Model name
+              <input id="claude-model" name="claude-model" type="text" autocomplete="off" placeholder="claude-3-5-sonnet-20240620" spellcheck="false">
+            </label>
+            <p class="help">Direct connection to Anthropic. Default model: <code>claude-3.5-sonnet</code>.</p>
+          </section>
+
+          <section class="provider-group" data-provider-group="qwen" hidden>
+            <label for="qwen-api-key">
+              DashScope (Qwen) API key
+              <input id="qwen-api-key" name="qwen-api-key" type="password" autocomplete="off" placeholder="Your DashScope API Key" spellcheck="false">
+            </label>
+            <label for="qwen-model">
+              Model name
+              <input id="qwen-model" name="qwen-model" type="text" autocomplete="off" placeholder="qwen-vl-plus" spellcheck="false">
+            </label>
+            <p class="help">Direct connection to Alibaba DashScope OpenAI-compatible endpoint. Default model: <code>qwen-vl-plus</code>.</p>
+          </section>
+
+          <section class="provider-group" data-provider-group="minimax" hidden>
+            <label for="minimax-api-key">
+              MiniMax API key
+              <input id="minimax-api-key" name="minimax-api-key" type="password" autocomplete="off" placeholder="Your MiniMax API Key" spellcheck="false">
+            </label>
+            <label for="minimax-model">
+              Model name
+              <input id="minimax-model" name="minimax-model" type="text" autocomplete="off" placeholder="abab6.5s-chat" spellcheck="false">
+            </label>
+            <p class="help">Direct connection to MiniMax V2 API. Endpoint compatibility can vary, so treat this option as experimental and use a custom compatible gateway if needed.</p>
+          </section>
+
+          <section class="provider-group" data-provider-group="openai" hidden>
+            <h3>Advanced: Universal Proxy / Custom Config</h3>
+            <p class="help">Use this section <strong>ONLY</strong> if you are using an API proxy (like OpenRouter, OneAPI), a local model (Ollama), or a specific provider not listed above.</p>
+            <label for="ai-endpoint">
+              API Base URL
+              <input id="ai-endpoint" name="ai-endpoint" type="text" autocomplete="off" placeholder="https://api.openai.com/v1" spellcheck="false">
+            </label>
+            <label for="ai-api-key">
+              API key
+              <input id="ai-api-key" name="ai-api-key" type="password" autocomplete="off" placeholder="sk-..." spellcheck="false">
+            </label>
+            <label for="ai-model">
+              Model name
+              <input id="ai-model" name="ai-model" type="text" autocomplete="off" placeholder="gpt-4.1-mini or other" spellcheck="false">
+            </label>
+            <label for="ai-system-prompt">
+              Custom system prompt
+              <textarea id="ai-system-prompt" name="ai-system-prompt" placeholder="Optional. If left blank, TuringAnchor uses a strict translation-only prompt."></textarea>
+            </label>
+            
+            <hr class="section-divider">
+            
+            <h3>Vision AI Settings (Manual Overrides)</h3>
+            <p class="help">These fields allow you to use a different model/endpoint specifically for image and PDF recognition. If left blank, TuringAnchor will use the settings above.</p>
+            
+            <label class="checkbox-row" for="use-custom-ocr">
+              <input id="use-custom-ocr" name="use-custom-ocr" type="checkbox">
+              <span><strong>Enable Manual Vision Override</strong></span>
+            </label>
+
+            <label for="ocr-endpoint">
+              Vision Base URL
+              <input id="ocr-endpoint" name="ocr-endpoint" type="text" autocomplete="off" placeholder="e.g. https://openrouter.ai/api/v1" spellcheck="false">
+            </label>
+            <label for="ocr-api-key">
+              Vision API Key
+              <input id="ocr-api-key" name="ocr-api-key" type="password" autocomplete="off" placeholder="Your API key" spellcheck="false">
+            </label>
+            <label for="ocr-model">
+              Vision Model Name
+              <input id="ocr-model" name="ocr-model" type="text" autocomplete="off" placeholder="e.g. google/gemma-3-27b-it:free" spellcheck="false">
+            </label>
+            <label for="ocr-system-prompt">
+              Vision Prompt (Optional)
+              <textarea id="ocr-system-prompt" name="ocr-system-prompt" placeholder="Leave blank to use the built-in image translation prompt."></textarea>
+            </label>
+          </section>
+
+          <label class="checkbox-row" for="keep-panels">
+            <input id="keep-panels" name="keep-panels" type="checkbox">
+            <span>Keep existing translation panels and anchor overlays visible when selection mode is disabled.</span>
+          </label>
+
+          <button type="submit">Save settings</button>
+          <div id="status" class="status" aria-live="polite"></div>
+        </form>
+      </section>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>
