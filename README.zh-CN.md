@@ -123,7 +123,7 @@ TuringAnchor 是一个基于 Chrome 的解压加载式矩形框选翻译扩展�
 ## 隐私说明
 
 - TuringAnchor 只会把你选中的文本或截图裁剪区域发送给你自己配置的服务商
-- API Key 通过 `chrome.storage.sync` 保存在你自己的浏览器扩展存储里
+- API Key 只保存在当前浏览器本地的 `chrome.storage.local` 中，不会再同步到其他浏览器
 - 如果设备或浏览器配置会被多人共用，建议在 Provider 侧做好密钥限制和轮换
 
 ## 权限说明
@@ -161,12 +161,26 @@ TuringAnchor/
 - `content.js`：框选覆盖层、DOM 文本提取、会话创建、面板生命周期
 - `content.css`：覆盖层、滚动边栏、面板样式
 - `pdf-scroll-bridge.js`：页面上下文里的 PDF 滚轮事件转发
-- `options.html` 和 `options.js`：设置页 UI 与 `chrome.storage.sync` 持久化
+- `options.html` 和 `options.js`：设置页 UI、本地 API Key 存储，以及可同步的普通偏好持久化
 
 快速语法检查：
 
 ```bash
 npm run check:syntax
 ```
+
+密钥扫描：
+
+```bash
+npm run check:secrets
+```
+
+可选的本地 pre-commit hook 安装：
+
+```bash
+npm run hooks:install
+```
+
+如果扫描器误报了你有意保留的测试数据或占位内容，可以在对应行加上 `secret-scan: allow`，或者在文件任意位置加上 `secret-scan: allow-file`。
 
 当前仓库作为 unpacked extension 运行时，不需要额外的 bundling 步骤。

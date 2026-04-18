@@ -1,6 +1,6 @@
 # TuringAnchor
 
-[English](./README.md) | [简体中文](./README.zh-CN.md)
+[English](./README.md) | [Simplified Chinese](./README.zh-CN.md)
 
 TuringAnchor is an unpacked Chrome extension for rectangle-based translation. Draw a box over part of a page, and TuringAnchor will either extract visible DOM text from that area or capture a screenshot crop and send it to a vision-capable provider for image or PDF translation.
 
@@ -123,7 +123,7 @@ Practical caveats:
 ## Privacy
 
 - TuringAnchor sends only the selected text or screenshot crop to the provider you configure.
-- API keys are stored in browser extension storage on your own machine via `chrome.storage.sync`.
+- API keys are stored only in `chrome.storage.local` on your own machine and are not synced to other browsers.
 - If a device or browser profile is shared, provider-side key restrictions and rotation are strongly recommended.
 
 ## Permissions
@@ -161,12 +161,26 @@ File roles:
 - `content.js`: selection overlay, DOM text extraction, session creation, panel lifecycle
 - `content.css`: overlay, scroll gutter, and panel styling
 - `pdf-scroll-bridge.js`: PDF wheel-event relay in page context
-- `options.html` and `options.js`: settings UI and `chrome.storage.sync` persistence
+- `options.html` and `options.js`: settings UI, local API-key storage, and sync-safe preference persistence
 
 Quick syntax check:
 
 ```bash
 npm run check:syntax
 ```
+
+Secret scan:
+
+```bash
+npm run check:secrets
+```
+
+Optional local pre-commit hook:
+
+```bash
+npm run hooks:install
+```
+
+If the scanner flags an intentional test fixture or placeholder, add `secret-scan: allow` to that line or `secret-scan: allow-file` anywhere in the file.
 
 The current repository does not need a bundling step to run as an unpacked extension.

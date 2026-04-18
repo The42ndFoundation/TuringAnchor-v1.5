@@ -136,61 +136,72 @@ async function loadOptions() {
 async function saveOptions(event) {
   event.preventDefault();
 
-  const nextSettings = {
-    provider: providerSelect.value,
-    sourceLanguage: sourceLanguageInput.value.trim(),
-    targetLanguage: targetLanguageSelect.value,
-    
-    googleApiKey: googleApiKeyInput.value.trim(),
-    libreEndpoint: libreEndpointInput.value.trim(),
-    libreApiKey: libreApiKeyInput.value.trim(),
+  try {
+    const nextSettings = {
+      provider: providerSelect.value,
+      sourceLanguage: sourceLanguageInput.value.trim(),
+      targetLanguage: targetLanguageSelect.value,
+      
+      googleApiKey: googleApiKeyInput.value.trim(),
+      libreEndpoint: libreEndpointInput.value.trim(),
+      libreApiKey: libreApiKeyInput.value.trim(),
 
-    geminiApiKey: geminiApiKeyInput.value.trim(),
-    geminiModel: geminiModelInput.value.trim(),
-    zhipuApiKey: zhipuApiKeyInput.value.trim(),
-    zhipuModel: zhipuModelInput.value.trim(),
-    openaiApiKey: openaiApiKeyInput.value.trim(),
-    openaiModel: openaiModelInput.value.trim(),
-    claudeApiKey: claudeApiKeyInput.value.trim(),
-    claudeModel: claudeModelInput.value.trim(),
-    qwenApiKey: qwenApiKeyInput.value.trim(),
-    qwenModel: qwenModelInput.value.trim(),
-    minimaxApiKey: minimaxApiKeyInput.value.trim(),
-    minimaxModel: minimaxModelInput.value.trim(),
+      geminiApiKey: geminiApiKeyInput.value.trim(),
+      geminiModel: geminiModelInput.value.trim(),
+      zhipuApiKey: zhipuApiKeyInput.value.trim(),
+      zhipuModel: zhipuModelInput.value.trim(),
+      openaiApiKey: openaiApiKeyInput.value.trim(),
+      openaiModel: openaiModelInput.value.trim(),
+      claudeApiKey: claudeApiKeyInput.value.trim(),
+      claudeModel: claudeModelInput.value.trim(),
+      qwenApiKey: qwenApiKeyInput.value.trim(),
+      qwenModel: qwenModelInput.value.trim(),
+      minimaxApiKey: minimaxApiKeyInput.value.trim(),
+      minimaxModel: minimaxModelInput.value.trim(),
 
-    aiEndpoint: aiEndpointInput.value.trim(),
-    aiApiKey: aiApiKeyInput.value.trim(),
-    aiModel: aiModelInput.value.trim(),
-    aiSystemPrompt: aiSystemPromptInput.value.trim(),
+      aiEndpoint: aiEndpointInput.value.trim(),
+      aiApiKey: aiApiKeyInput.value.trim(),
+      aiModel: aiModelInput.value.trim(),
+      aiSystemPrompt: aiSystemPromptInput.value.trim(),
 
-    ocrEndpoint: ocrEndpointInput.value.trim(),
-    ocrApiKey: ocrApiKeyInput.value.trim(),
-    ocrModel: ocrModelInput.value.trim(),
-    ocrSystemPrompt: ocrSystemPromptInput.value.trim(),
-    useCustomOcr: useCustomOcrCheckbox.checked,
+      ocrEndpoint: ocrEndpointInput.value.trim(),
+      ocrApiKey: ocrApiKeyInput.value.trim(),
+      ocrModel: ocrModelInput.value.trim(),
+      ocrSystemPrompt: ocrSystemPromptInput.value.trim(),
+      useCustomOcr: useCustomOcrCheckbox.checked,
 
-    myMemoryEmail: myMemoryEmailInput.value.trim(),
-    keepPanelsOnDisable: keepPanelsCheckbox.checked
-  };
+      myMemoryEmail: myMemoryEmailInput.value.trim(),
+      keepPanelsOnDisable: keepPanelsCheckbox.checked
+    };
 
-  const syncedSettings = { ...nextSettings };
-  const localSecrets = {};
+    const endpointValidationError = validateConfiguredEndpoints(nextSettings);
+    if (endpointValidationError) {
+      statusElement.textContent = endpointValidationError;
+      return;
+    }
 
-  for (const key of SECRET_STORAGE_KEYS) {
-    localSecrets[key] = nextSettings[key] || "";
-    delete syncedSettings[key];
+    const syncedSettings = { ...nextSettings };
+    const localSecrets = {};
+
+    for (const key of SECRET_STORAGE_KEYS) {
+      localSecrets[key] = nextSettings[key] || "";
+      delete syncedSettings[key];
+    }
+
+    await Promise.all([
+      storageAreaSet(chrome.storage.sync, syncedSettings),
+      storageAreaSet(chrome.storage.local, localSecrets),
+      storageAreaRemove(chrome.storage.sync, SECRET_STORAGE_KEYS)
+    ]);
+
+    statusElement.textContent = "Settings saved successfully.";
+    window.setTimeout(() => {
+      statusElement.textContent = "";
+    }, 1800);
+  } catch (error) {
+    console.error("TuringAnchor failed to save options.", error);
+    statusElement.textContent = "Failed to save settings.";
   }
-
-  await Promise.all([
-    storageAreaSet(chrome.storage.sync, syncedSettings),
-    storageAreaSet(chrome.storage.local, localSecrets),
-    storageAreaRemove(chrome.storage.sync, SECRET_STORAGE_KEYS)
-  ]);
-
-  statusElement.textContent = "Settings saved successfully.";
-  window.setTimeout(() => {
-    statusElement.textContent = "";
-  }, 1800);
 }
 
 function updateProviderVisibility() {
@@ -279,4 +290,55 @@ async function migrateLegacySecrets() {
   }
 
   await Promise.all(tasks);
+}
+
+function validateConfiguredEndpoints(settings) {
+  const endpointFields = [
+    {
+      label: "LibreTranslate endpoint",
+      value: settings.libreEndpoint
+    },
+    {
+      label: "API Base URL",
+      value: settings.aiEndpoint
+    },
+    {
+      label: "Vision Base URL",
+      value: settings.ocrEndpoint
+    }
+  ];
+
+  for (const field of endpointFields) {
+    if (!field.value) {
+      continue;
+    }
+
+    if (!isAllowedEndpoint(field.value)) {
+      return `${field.label} must use https, unless it points to localhost or 127.0.0.1.`;
+    }
+  }
+
+  return "";
+}
+
+function isAllowedEndpoint(value) {
+  try {
+    const url = new URL(value);
+    const protocol = url.protocol.toLowerCase();
+    if (protocol === "https:") {
+      return true;
+    }
+
+    if (protocol !== "http:") {
+      return false;
+    }
+
+    const hostname = String(url.hostname || "").toLowerCase();
+    return hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "::1" ||
+      hostname === "[::1]";
+  } catch (error) {
+    return false;
+  }
 }

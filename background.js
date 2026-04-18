@@ -84,6 +84,8 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   }
 });
 
+ensureSecretStorageMigration();
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "TA_TRANSLATE_TEXT") {
     translateText(message.text)
@@ -324,7 +326,7 @@ async function translateWithGoogle(text, targetLanguage, apiKeyValue) {
 async function translateWithLibreTranslate(text, sourceLanguage, targetLanguage, endpointValue, apiKeyValue) {
   const endpoint = normalizeBaseUrl(endpointValue || DEFAULT_SETTINGS.libreEndpoint);
   if (!endpoint) {
-    throw new Error("Add your LibreTranslate endpoint in the TuringAnchor options page first.");
+    throw new Error("Use an https LibreTranslate endpoint, or a local loopback http endpoint such as http://127.0.0.1:5050.");
   }
 
   const body = new URLSearchParams({
@@ -412,7 +414,7 @@ async function translateWithOpenAICompatible(
 
   const endpoint = normalizeBaseUrl(endpointValue || DEFAULT_SETTINGS.aiEndpoint);
   if (!endpoint) {
-    throw new Error("Add your OpenAI-compatible base URL in the TuringAnchor options page first.");
+    throw new Error("Use an https OpenAI-compatible base URL, or a local loopback http endpoint.");
   }
 
   const sourceLabel = sourceLanguage === "auto" ? "the source language automatically detected from the text" : sourceLanguage;
@@ -542,7 +544,7 @@ async function translateImageWithOpenAICompatible(
 
   const endpoint = normalizeBaseUrl(endpointValue || DEFAULT_SETTINGS.ocrEndpoint);
   if (!endpoint) {
-    throw new Error("Add your Image/PDF OCR base URL in the TuringAnchor options page first.");
+    throw new Error("Use an https Image/PDF OCR base URL, or a local loopback http endpoint.");
   }
 
   const sourceLabel = sourceLanguage === "auto" ? "the source language detected from the image" : sourceLanguage;
@@ -973,9 +975,36 @@ function normalizeProviderLanguageCode(provider, languageCode, isSource) {
 }
 
 function normalizeBaseUrl(value) {
-  return String(value || "")
+  const normalized = String(value || "")
     .trim()
     .replace(/\/+$/, "");
+  if (!normalized) {
+    return "";
+  }
+
+  try {
+    const url = new URL(normalized);
+    const protocol = url.protocol.toLowerCase();
+    if (protocol === "https:") {
+      return url.toString().replace(/\/+$/, "");
+    }
+
+    if (protocol === "http:" && isLoopbackHostname(url.hostname)) {
+      return url.toString().replace(/\/+$/, "");
+    }
+  } catch (error) {
+    return "";
+  }
+
+  return "";
+}
+
+function isLoopbackHostname(hostname) {
+  const normalized = String(hostname || "").toLowerCase();
+  return normalized === "localhost" ||
+    normalized === "127.0.0.1" ||
+    normalized === "::1" ||
+    normalized === "[::1]";
 }
 
 function clamp(value, min, max) {

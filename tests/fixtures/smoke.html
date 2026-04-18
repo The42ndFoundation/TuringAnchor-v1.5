@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TuringAnchor Smoke Page</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Georgia, "Times New Roman", serif;
+        background:
+          radial-gradient(circle at top left, rgba(251, 191, 36, 0.35), transparent 28%),
+          linear-gradient(180deg, #fef7ed 0%, #fff7ed 48%, #fffbeb 100%);
+        color: #431407;
+      }
+
+      body {
+        margin: 0;
+      }
+
+      main {
+        max-width: 720px;
+        margin: 48px auto;
+        padding: 24px;
+      }
+
+      article {
+        padding: 28px;
+        border: 1px solid rgba(154, 52, 18, 0.18);
+        border-radius: 24px;
+        background: rgba(255, 255, 255, 0.9);
+        box-shadow: 0 24px 56px rgba(124, 45, 18, 0.08);
+      }
+
+      h1 {
+        margin-top: 0;
+        font-size: 2.5rem;
+      }
+
+      p {
+        font-size: 1.05rem;
+        line-height: 1.7;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <article>
+        <h1>TuringAnchor Smoke Page</h1>
+        <p>
+          This page exists only for automated smoke testing. The extension should
+          inject its content script here and allow selection mode to toggle on and off.
+        </p>
+        <p>
+          If this page loads but the selection surface never appears, the smoke test
+          should fail and tell us that the extension wiring broke.
+        </p>
+      </article>
+    </main>
+  </body>
+</html>
