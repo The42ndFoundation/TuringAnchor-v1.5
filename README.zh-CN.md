@@ -37,21 +37,30 @@ TuringAnchor 是一个基于 Chrome 的解压加载式矩形框选翻译扩展�
 
 | 设置页中的 Provider | DOM 文本翻译 | 图片 / PDF 翻译 | 说明 |
 | --- | --- | --- | --- |
-| `MyMemory` | 是 | 非原生支持，需要单独保存 AI / Vision 设置 | 最适合快速验证普通网页文字翻译。使用 `auto` 时，源语言会走启发式猜测。 |
-| `Google Cloud Translation v2` | 是 | 非原生支持，需要单独保存 AI / Vision 设置 | 默认是文本优先方案。 |
-| `LibreTranslate` | 是 | 非原生支持，需要单独保存 AI / Vision 设置 | 更适合自托管文本翻译。 |
 | `Custom OpenAI-compatible Proxy` | 是 | 是 | 使用 `aiEndpoint` 和 `aiModel`；如果文本模型和视觉模型不同，可以再单独开 Vision Override。 |
 | `OpenAI Official (openai-v1)` | 是 | 是 | 默认模型字段是 `gpt-4o-mini`。 |
 | `Google Gemini` | 是 | 是 | 走 Gemini 的 OpenAI-compatible 接口。 |
 | `Anthropic Claude` | 是 | 是 | 文本路径走 Anthropic Messages API，图片/PDF 路径走 Claude Vision。 |
 | `Alibaba Qwen` | 是 | 是 | 走 DashScope 兼容接口。 |
 | `Zhipu AI` | 是 | 是 | 文本路径使用配置模型，自动图片/PDF 路径会使用 `glm-4v-flash`。 |
-| `MiniMax` | 当前没有原生 DOM 文本链路 | 实验性 | 代码里有设置和自动 OCR 路由，但普通 DOM 文本翻译还没有在当前运行时接通。 |
+| `DeepSeek` | 是 | 否（无视觉模型） | 走 DeepSeek 官方 OpenAI 兼容接口。图片/PDF 需要配置 Vision Override。 |
+| `MiniMax` | 是（实验性） | 默认模型不带视觉 | 走 MiniMax 官方 v2 接口（OpenAI 兼容格式）。图片/PDF 需要自行换用视觉模型或配置 Vision Override。 |
 
-上面几个“非原生支持”的图片 / PDF 项目，需要补充说明：
+## AI Provider 快速配置
 
-- 对于 `MyMemory`、`Google Cloud Translation` 和 `LibreTranslate`，只要你之前在高级 `Custom OpenAI-compatible Proxy` 区域里保存过 AI endpoint / model 配置，截图翻译仍然可以工作。
-- OCR / Vision 相关设置是全局存储的，所以即使当前激活的文本 Provider 不是 AI 服务，这些已保存的 Vision 设置也能被图片 / PDF 翻译复用。
+在设置页下拉选择一家，粘贴 API Key，点保存即可。带 ✅ 的同时支持图片 / PDF 翻译，模型名留空即用默认值。
+
+| Provider | Key 申请地址 | 默认模型 | 图片/PDF |
+| --- | --- | --- | --- |
+| Google Gemini | [aistudio.google.com](https://aistudio.google.com/)（有免费额度） | `gemini-1.5-flash` | ✅ |
+| OpenAI Official | [platform.openai.com](https://platform.openai.com/) | `gpt-4o-mini` | ✅ |
+| DeepSeek | [platform.deepseek.com](https://platform.deepseek.com/) | `deepseek-chat` | ❌ |
+| Anthropic Claude | [console.anthropic.com](https://console.anthropic.com/) | `claude-sonnet-4-6` | ✅ |
+| 智谱 BigModel | [bigmodel.cn](https://bigmodel.cn/) | 文本 `glm-4`，识图自动用 `glm-4v-flash` | ✅ |
+| 阿里 Qwen（百炼/DashScope） | [bailian.console.aliyun.com](https://bailian.console.aliyun.com/) | `qwen-vl-plus` | ✅ |
+| MiniMax | [platform.minimaxi.com](https://platform.minimaxi.com/) | `abab6.5s-chat` | ❌ |
+
+> 模型名称会随服务商迭代变化，如默认模型失效，请到服务商文档查最新模型名填入即可。需要接入其他 OpenAI 兼容服务（OpenRouter、本地 Ollama 等）时，选 `Custom OpenAI-compatible Proxy` 自填 Base URL。
 
 ## 安装方式
 
@@ -73,7 +82,7 @@ TuringAnchor 是一个基于 Chrome 的解压加载式矩形框选翻译扩展�
 
 几个关键配置事实：
 
-- `background.js` 和 `options.js` 里的默认 Provider 现在一致，都是 `mymemory`
+- 默认 Provider 是 `gemini`；所有翻译（文本与图片 / PDF）都需要配置一个 AI API Key
 - `Source language` 是自由输入，支持 `auto`、`en`、`ja`、`zh-CN` 这类值
 - `Target language` 当前提供 `en`、`zh-CN`、`ja`、`fr`、`es`、`de`、`ko`、`it`、`pt`、`ru`
 - `Keep existing translation panels...` 用来控制关闭选择模式后是否保留现有面板
@@ -93,7 +102,6 @@ TuringAnchor 是一个基于 Chrome 的解压加载式矩形框选翻译扩展�
 
 - 你的文本模型和图片模型不是同一个
 - 你想通过 OpenRouter、OneAPI、Ollama 兼容网关或其他 OpenAI 风格代理做 OCR
-- 你用 `MyMemory`、`Google`、`LibreTranslate` 处理 DOM 文本，但想把图片 / PDF 交给另一个视觉模型
 
 ## 使用方式
 
@@ -106,7 +114,7 @@ TuringAnchor 是一个基于 Chrome 的解压加载式矩形框选翻译扩展�
 
 行为说明：
 
-- DOM 提取是按块进行的，不是像素级精确裁字。你只框住一段文字的一部分时，也可能翻译到整个相交块元素。
+- DOM 提取按文本节点粒度进行：只有与选区相交的文字会被翻译，相邻段落不会被整块带入；但部分框选某一行时，该行所在的文本节点仍会整体包含（不做像素级裁字）。
 - 如果 `keepPanelsOnDisable` 关闭，退出选择模式时会清掉当前面板。
 - 图片 / PDF 翻译看到的只是当前可见区域的截图，不是整张页面或整份离屏文档。
 
@@ -145,6 +153,7 @@ TuringAnchor 是一个基于 Chrome 的解压加载式矩形框选翻译扩展�
 TuringAnchor/
 ├── manifest.json
 ├── background.js
+├── settings.js
 ├── content.js
 ├── content.css
 ├── options.html
@@ -158,6 +167,7 @@ TuringAnchor/
 文件职责：
 
 - `background.js`：Provider 路由、API 请求、徽标状态、截图、OCR 分发
+- `settings.js`：background 与设置页共享的默认配置、存储助手与密钥迁移逻辑
 - `content.js`：框选覆盖层、DOM 文本提取、会话创建、面板生命周期
 - `content.css`：覆盖层、滚动边栏、面板样式
 - `pdf-scroll-bridge.js`：页面上下文里的 PDF 滚轮事件转发

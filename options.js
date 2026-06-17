@@ -1,64 +1,16 @@
-const DEFAULT_SETTINGS = {
-  provider: "mymemory",
-  apiKey: "", // Shared fallback key
-  googleApiKey: "",
-  libreApiKey: "",
-  aiApiKey: "",
-  libreEndpoint: "http://127.0.0.1:5050",
-  aiEndpoint: "https://api.openai.com/v1",
-  aiModel: "",
-  aiSystemPrompt: "",
-  useCustomOcr: false,
-  ocrEndpoint: "https://api.openai.com/v1",
-  ocrApiKey: "",
-  ocrModel: "",
-  ocrSystemPrompt: "",
-  sourceLanguage: "auto",
-  targetLanguage: "zh-CN",
-  myMemoryEmail: "",
-  keepPanelsOnDisable: false,
-  geminiApiKey: "",
-  geminiModel: "gemini-1.5-flash",
-  zhipuApiKey: "",
-  zhipuModel: "glm-4v",
-  openaiApiKey: "",
-  openaiModel: "gpt-4o-mini",
-  claudeApiKey: "",
-  claudeModel: "claude-3-5-sonnet-20240620",
-  qwenApiKey: "",
-  qwenModel: "qwen-vl-plus",
-  minimaxApiKey: "",
-  minimaxModel: "abab6.5s-chat"
-};
-
-const SECRET_SETTINGS_DEFAULTS = {
-  apiKey: "",
-  googleApiKey: "",
-  libreApiKey: "",
-  aiApiKey: "",
-  ocrApiKey: "",
-  geminiApiKey: "",
-  zhipuApiKey: "",
-  openaiApiKey: "",
-  claudeApiKey: "",
-  qwenApiKey: "",
-  minimaxApiKey: ""
-};
-
-const SECRET_STORAGE_KEYS = Object.keys(SECRET_SETTINGS_DEFAULTS);
-let secretMigrationPromise = null;
+// Depends on settings.js (loaded first by options.html) for DEFAULT_SETTINGS,
+// SECRET_STORAGE_KEYS, storage helpers, and getStoredSettings().
 
 const form = document.getElementById("options-form");
 const providerSelect = document.getElementById("provider");
-const googleApiKeyInput = document.getElementById("google-api-key");
-const libreEndpointInput = document.getElementById("libre-endpoint");
-const libreApiKeyInput = document.getElementById("libre-api-key");
 const geminiApiKeyInput = document.getElementById("gemini-api-key");
 const geminiModelInput = document.getElementById("gemini-model");
 const zhipuApiKeyInput = document.getElementById("zhipu-api-key");
 const zhipuModelInput = document.getElementById("zhipu-model");
 const openaiApiKeyInput = document.getElementById("openai-api-key");
 const openaiModelInput = document.getElementById("openai-model");
+const deepseekApiKeyInput = document.getElementById("deepseek-api-key");
+const deepseekModelInput = document.getElementById("deepseek-model");
 const claudeApiKeyInput = document.getElementById("claude-api-key");
 const claudeModelInput = document.getElementById("claude-model");
 const qwenApiKeyInput = document.getElementById("qwen-api-key");
@@ -79,15 +31,16 @@ const useCustomOcrCheckbox = document.getElementById("use-custom-ocr");
 
 const sourceLanguageInput = document.getElementById("source-language");
 const targetLanguageSelect = document.getElementById("target-language");
-const myMemoryEmailInput = document.getElementById("mymemory-email");
 const keepPanelsCheckbox = document.getElementById("keep-panels");
 const statusElement = document.getElementById("status");
 const providerGroups = document.querySelectorAll("[data-provider-group]");
 
+let statusTimer = 0;
+
 document.addEventListener("DOMContentLoaded", () => {
   loadOptions().catch((error) => {
     console.error("TuringAnchor failed to load options.", error);
-    statusElement.textContent = "Failed to load settings.";
+    showStatus("Failed to load settings.", true);
   });
 });
 form.addEventListener("submit", saveOptions);
@@ -96,12 +49,12 @@ providerSelect.addEventListener("change", updateProviderVisibility);
 async function loadOptions() {
   const settings = await getStoredSettings();
   providerSelect.value = settings.provider || DEFAULT_SETTINGS.provider;
+  if (!providerSelect.value) {
+    // Stored provider was removed from the dropdown (e.g. legacy mymemory).
+    providerSelect.value = DEFAULT_SETTINGS.provider;
+  }
   sourceLanguageInput.value = settings.sourceLanguage || "auto";
   targetLanguageSelect.value = settings.targetLanguage || "zh-CN";
-
-  googleApiKeyInput.value = settings.googleApiKey || "";
-  libreEndpointInput.value = settings.libreEndpoint || DEFAULT_SETTINGS.libreEndpoint;
-  libreApiKeyInput.value = settings.libreApiKey || "";
 
   geminiApiKeyInput.value = settings.geminiApiKey || "";
   geminiModelInput.value = settings.geminiModel || DEFAULT_SETTINGS.geminiModel;
@@ -109,6 +62,8 @@ async function loadOptions() {
   zhipuModelInput.value = settings.zhipuModel || DEFAULT_SETTINGS.zhipuModel;
   openaiApiKeyInput.value = settings.openaiApiKey || "";
   openaiModelInput.value = settings.openaiModel || DEFAULT_SETTINGS.openaiModel;
+  deepseekApiKeyInput.value = settings.deepseekApiKey || "";
+  deepseekModelInput.value = settings.deepseekModel || DEFAULT_SETTINGS.deepseekModel;
   claudeApiKeyInput.value = settings.claudeApiKey || "";
   claudeModelInput.value = settings.claudeModel || DEFAULT_SETTINGS.claudeModel;
   qwenApiKeyInput.value = settings.qwenApiKey || "";
@@ -127,7 +82,6 @@ async function loadOptions() {
   ocrSystemPromptInput.value = settings.ocrSystemPrompt || "";
   useCustomOcrCheckbox.checked = Boolean(settings.useCustomOcr);
 
-  myMemoryEmailInput.value = settings.myMemoryEmail || "";
   keepPanelsCheckbox.checked = Boolean(settings.keepPanelsOnDisable);
 
   updateProviderVisibility();
@@ -141,10 +95,6 @@ async function saveOptions(event) {
       provider: providerSelect.value,
       sourceLanguage: sourceLanguageInput.value.trim(),
       targetLanguage: targetLanguageSelect.value,
-      
-      googleApiKey: googleApiKeyInput.value.trim(),
-      libreEndpoint: libreEndpointInput.value.trim(),
-      libreApiKey: libreApiKeyInput.value.trim(),
 
       geminiApiKey: geminiApiKeyInput.value.trim(),
       geminiModel: geminiModelInput.value.trim(),
@@ -152,6 +102,8 @@ async function saveOptions(event) {
       zhipuModel: zhipuModelInput.value.trim(),
       openaiApiKey: openaiApiKeyInput.value.trim(),
       openaiModel: openaiModelInput.value.trim(),
+      deepseekApiKey: deepseekApiKeyInput.value.trim(),
+      deepseekModel: deepseekModelInput.value.trim(),
       claudeApiKey: claudeApiKeyInput.value.trim(),
       claudeModel: claudeModelInput.value.trim(),
       qwenApiKey: qwenApiKeyInput.value.trim(),
@@ -170,13 +122,12 @@ async function saveOptions(event) {
       ocrSystemPrompt: ocrSystemPromptInput.value.trim(),
       useCustomOcr: useCustomOcrCheckbox.checked,
 
-      myMemoryEmail: myMemoryEmailInput.value.trim(),
       keepPanelsOnDisable: keepPanelsCheckbox.checked
     };
 
     const endpointValidationError = validateConfiguredEndpoints(nextSettings);
     if (endpointValidationError) {
-      statusElement.textContent = endpointValidationError;
+      showStatus(endpointValidationError, true);
       return;
     }
 
@@ -194,13 +145,23 @@ async function saveOptions(event) {
       storageAreaRemove(chrome.storage.sync, SECRET_STORAGE_KEYS)
     ]);
 
-    statusElement.textContent = "Settings saved successfully.";
-    window.setTimeout(() => {
-      statusElement.textContent = "";
-    }, 1800);
+    showStatus("Settings saved successfully.", false, 1800);
   } catch (error) {
     console.error("TuringAnchor failed to save options.", error);
-    statusElement.textContent = "Failed to save settings.";
+    showStatus("Failed to save settings.", true);
+  }
+}
+
+function showStatus(message, isError, clearAfterMs) {
+  window.clearTimeout(statusTimer);
+  statusElement.textContent = message;
+  statusElement.classList.toggle("status-error", Boolean(isError));
+
+  if (clearAfterMs) {
+    statusTimer = window.setTimeout(() => {
+      statusElement.textContent = "";
+      statusElement.classList.remove("status-error");
+    }, clearAfterMs);
   }
 }
 
@@ -212,92 +173,8 @@ function updateProviderVisibility() {
   });
 }
 
-async function getStoredSettings() {
-  await ensureSecretStorageMigration();
-  const [syncSettings, localSecrets] = await Promise.all([
-    storageAreaGet(chrome.storage.sync, DEFAULT_SETTINGS),
-    storageAreaGet(chrome.storage.local, SECRET_SETTINGS_DEFAULTS)
-  ]);
-
-  return {
-    ...syncSettings,
-    ...localSecrets
-  };
-}
-
-function storageAreaGet(area, defaults) {
-  return new Promise((resolve) => {
-    area.get(defaults, resolve);
-  });
-}
-
-function storageAreaSet(area, values) {
-  return new Promise((resolve) => {
-    area.set(values, resolve);
-  });
-}
-
-function storageAreaRemove(area, keys) {
-  return new Promise((resolve) => {
-    area.remove(keys, resolve);
-  });
-}
-
-function ensureSecretStorageMigration() {
-  if (!secretMigrationPromise) {
-    secretMigrationPromise = migrateLegacySecrets().catch((error) => {
-      console.warn("TuringAnchor failed to migrate local secrets.", error);
-    });
-  }
-
-  return secretMigrationPromise;
-}
-
-async function migrateLegacySecrets() {
-  const [syncSecrets, localSecrets] = await Promise.all([
-    storageAreaGet(chrome.storage.sync, SECRET_SETTINGS_DEFAULTS),
-    storageAreaGet(chrome.storage.local, SECRET_SETTINGS_DEFAULTS)
-  ]);
-
-  const nextLocalSecrets = {};
-  let hasLegacySecrets = false;
-
-  for (const key of SECRET_STORAGE_KEYS) {
-    const syncValue = typeof syncSecrets[key] === "string"
-      ? syncSecrets[key].trim()
-      : "";
-    const localValue = typeof localSecrets[key] === "string"
-      ? localSecrets[key].trim()
-      : "";
-
-    if (!syncValue) {
-      continue;
-    }
-
-    hasLegacySecrets = true;
-    if (!localValue) {
-      nextLocalSecrets[key] = syncValue;
-    }
-  }
-
-  const tasks = [];
-  if (Object.keys(nextLocalSecrets).length > 0) {
-    tasks.push(storageAreaSet(chrome.storage.local, nextLocalSecrets));
-  }
-
-  if (hasLegacySecrets) {
-    tasks.push(storageAreaRemove(chrome.storage.sync, SECRET_STORAGE_KEYS));
-  }
-
-  await Promise.all(tasks);
-}
-
 function validateConfiguredEndpoints(settings) {
   const endpointFields = [
-    {
-      label: "LibreTranslate endpoint",
-      value: settings.libreEndpoint
-    },
     {
       label: "API Base URL",
       value: settings.aiEndpoint

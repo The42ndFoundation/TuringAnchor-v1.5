@@ -8,7 +8,7 @@
   "scripts": {
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:secrets:staged": "node scripts/check-secrets.mjs --staged",
-    "check:syntax": "node --check background.js && node --check content.js && node --check options.js && node --check pdf-scroll-bridge.js",
+    "check:syntax": "node --check settings.js && node --check background.js && node --check content.js && node --check options.js && node --check pdf-scroll-bridge.js",
     "hooks:install": "git config core.hooksPath .githooks",
     "test:smoke": "playwright test",
     "test:smoke:headed": "playwright test --headed"

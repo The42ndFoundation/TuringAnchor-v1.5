@@ -37,21 +37,30 @@ TuringAnchor is usable for personal testing today, but it is still closer to an 
 
 | Provider in Options | DOM text translation | Image / PDF translation | Notes |
 | --- | --- | --- | --- |
-| `MyMemory` | Yes | Not native; requires separately saved AI / Vision settings | Best quick test for normal webpage text. With `auto`, source language is inferred heuristically. |
-| `Google Cloud Translation v2` | Yes | Not native; requires separately saved AI / Vision settings | Text-first path only by default. |
-| `LibreTranslate` | Yes | Not native; requires separately saved AI / Vision settings | Good for self-hosted text translation. |
 | `Custom OpenAI-compatible Proxy` | Yes | Yes | Uses `aiEndpoint` and `aiModel`; use manual Vision override when text and image models differ. |
 | `OpenAI Official (openai-v1)` | Yes | Yes | Default model field is `gpt-4o-mini`. |
 | `Google Gemini` | Yes | Yes | Uses the OpenAI-compatible Gemini endpoint. |
 | `Anthropic Claude` | Yes | Yes | Text path uses Anthropic Messages API; image/PDF path uses Claude vision. |
 | `Alibaba Qwen` | Yes | Yes | Uses DashScope's compatible endpoint. |
 | `Zhipu AI` | Yes | Yes | Text path uses the configured model; automatic image/PDF path uses `glm-4v-flash`. |
-| `MiniMax` | No native DOM-text path | Experimental | Settings and automatic OCR routing exist, but regular DOM-text translation is not wired in the current runtime. |
+| `DeepSeek` | Yes | No (no vision model) | Uses DeepSeek's official OpenAI-compatible endpoint. Configure the Vision Override for image/PDF. |
+| `MiniMax` | Yes (experimental) | Default model has no vision | Uses MiniMax's official v2 endpoint (OpenAI-compatible format). For image/PDF, switch to a vision model or configure the Vision Override. |
 
-About the "not native" image/PDF entries above:
+## Quick Provider Setup
 
-- For `MyMemory`, `Google Cloud Translation`, and `LibreTranslate`, screenshot translation can still work if you previously saved AI endpoint/model credentials in the advanced `Custom OpenAI-compatible Proxy` section.
-- The separate OCR / Vision settings are stored globally, so they can back image/PDF translation even when your active text provider is something else.
+Pick a provider from the Options dropdown, paste your API key, and save. Providers marked ✅ also handle image / PDF translation; leave the model field empty to use the default.
+
+| Provider | Get a key | Default model | Image/PDF |
+| --- | --- | --- | --- |
+| Google Gemini | [aistudio.google.com](https://aistudio.google.com/) (free tier) | `gemini-1.5-flash` | ✅ |
+| OpenAI Official | [platform.openai.com](https://platform.openai.com/) | `gpt-4o-mini` | ✅ |
+| DeepSeek | [platform.deepseek.com](https://platform.deepseek.com/) | `deepseek-chat` | ❌ |
+| Anthropic Claude | [console.anthropic.com](https://console.anthropic.com/) | `claude-sonnet-4-6` | ✅ |
+| Zhipu BigModel | [bigmodel.cn](https://bigmodel.cn/) | `glm-4` for text; OCR auto-uses `glm-4v-flash` | ✅ |
+| Alibaba Qwen (DashScope) | [bailian.console.aliyun.com](https://bailian.console.aliyun.com/) | `qwen-vl-plus` | ✅ |
+| MiniMax | [platform.minimaxi.com](https://platform.minimaxi.com/) | `abab6.5s-chat` | ❌ |
+
+> Model names change as providers iterate — if a default stops working, look up the current model name in the provider's docs and fill it in. To use any other OpenAI-compatible service (OpenRouter, local Ollama, etc.), select `Custom OpenAI-compatible Proxy` and set the Base URL yourself.
 
 ## Installation
 
@@ -73,7 +82,7 @@ No build step is required. Chrome loads the extension directly from `manifest.js
 
 Key configuration facts:
 
-- The default provider in both `background.js` and `options.js` is `mymemory`.
+- The default provider is `gemini`; every translation path (text and image/PDF) requires an AI API key.
 - `Source language` is free-form and accepts values like `auto`, `en`, `ja`, or `zh-CN`.
 - `Target language` currently offers `en`, `zh-CN`, `ja`, `fr`, `es`, `de`, `ko`, `it`, `pt`, and `ru`.
 - `Keep existing translation panels...` preserves current panels after selection mode is disabled.
@@ -92,8 +101,7 @@ The advanced section includes a separate OCR block:
 Use it when:
 
 - your text model and image model are different,
-- you want OCR through OpenRouter, OneAPI, Ollama-compatible gateways, or another OpenAI-style proxy,
-- you use `MyMemory`, `Google`, or `LibreTranslate` for DOM text but want a different provider for image/PDF translation.
+- you want OCR through OpenRouter, OneAPI, Ollama-compatible gateways, or another OpenAI-style proxy.
 
 ## Usage
 
@@ -106,7 +114,7 @@ Use it when:
 
 Behavior notes:
 
-- DOM extraction is block-oriented, not pixel-precise. Selecting part of a paragraph can still translate the whole intersecting block element.
+- DOM extraction works at text-node granularity: only text that intersects the selection is translated, so neighboring paragraphs are no longer dragged in. Partially selecting a line still includes that line's whole text node (no pixel-precise clipping).
 - If `keepPanelsOnDisable` is off, exiting selection mode clears existing panels.
 - Image/PDF translation only sees the current visible screenshot crop, not the full off-screen document.
 
@@ -145,6 +153,7 @@ Project files:
 TuringAnchor/
 ├── manifest.json
 ├── background.js
+├── settings.js
 ├── content.js
 ├── content.css
 ├── options.html
@@ -158,6 +167,7 @@ TuringAnchor/
 File roles:
 
 - `background.js`: provider routing, API requests, badge state, screenshot capture, OCR dispatch
+- `settings.js`: shared defaults, storage helpers, and secret-migration logic used by both the background worker and the options page
 - `content.js`: selection overlay, DOM text extraction, session creation, panel lifecycle
 - `content.css`: overlay, scroll gutter, and panel styling
 - `pdf-scroll-bridge.js`: PDF wheel-event relay in page context

@@ -7,6 +7,7 @@ const STAGED_ONLY = process.argv.includes("--staged");
 
 const IGNORED_DIRECTORIES = new Set([
   ".git",
+  ".claude",
   "node_modules",
   "dist",
   "build",

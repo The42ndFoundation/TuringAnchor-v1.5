@@ -1,67 +1,87 @@
-const DEFAULT_SETTINGS = {
-  provider: "mymemory",
-  apiKey: "",
-  googleApiKey: "",
-  libreApiKey: "",
-  aiApiKey: "",
-  libreEndpoint: "http://127.0.0.1:5050",
-  aiEndpoint: "https://api.openai.com/v1",
-  aiModel: "",
-  aiSystemPrompt: "",
-  useCustomOcr: false,
-  ocrEndpoint: "https://api.openai.com/v1",
-  ocrApiKey: "",
-  ocrModel: "",
-  ocrSystemPrompt: "",
-  myMemoryEmail: "",
-  geminiApiKey: "",
-  geminiModel: "gemini-1.5-flash",
-  zhipuApiKey: "",
-  zhipuModel: "glm-4v",
-  openaiApiKey: "",
-  openaiModel: "gpt-4o-mini",
-  claudeApiKey: "",
-  claudeModel: "claude-3-5-sonnet-20240620",
-  qwenApiKey: "",
-  qwenModel: "qwen-vl-plus",
-  minimaxApiKey: "",
-  minimaxModel: "abab6.5s-chat",
-  sourceLanguage: "auto",
-  targetLanguage: "zh-CN"
+importScripts("settings.js");
+
+const REQUEST_TIMEOUT_MS = 45000;
+
+const LANGUAGE_NAMES = {
+  auto: "the source language (auto-detect)",
+  en: "English",
+  "zh-CN": "Simplified Chinese",
+  "zh-Hans": "Simplified Chinese",
+  "zh-TW": "Traditional Chinese",
+  "zh-Hant": "Traditional Chinese",
+  ja: "Japanese",
+  ko: "Korean",
+  fr: "French",
+  es: "Spanish",
+  de: "German",
+  it: "Italian",
+  pt: "Portuguese",
+  ru: "Russian"
 };
 
-const SECRET_SETTINGS_DEFAULTS = {
-  apiKey: "",
-  googleApiKey: "",
-  libreApiKey: "",
-  aiApiKey: "",
-  ocrApiKey: "",
-  geminiApiKey: "",
-  zhipuApiKey: "",
-  openaiApiKey: "",
-  claudeApiKey: "",
-  qwenApiKey: "",
-  minimaxApiKey: ""
+function languageDisplayName(code) {
+  const normalized = String(code || "").trim();
+  if (!normalized) return "the target language";
+  return LANGUAGE_NAMES[normalized] || normalized;
+}
+
+function buildTranslationSystemPrompt(sourceLanguage, targetLanguage, override) {
+  const trimmedOverride = (override || "").trim();
+  if (trimmedOverride) return trimmedOverride;
+  const targetName = languageDisplayName(targetLanguage);
+  // "If already in the target language, return it unchanged" stops the model
+  // from continuing/completing same-language text instead of translating.
+  return `You are a professional translator. Translate the user's message into ${targetName}. If the message is already written in ${targetName}, return it unchanged. Never continue, complete, summarize, or answer the message — only translate it. Output only the translated text, with no preface, notes, or explanation.`;
+}
+
+// Providers that speak the OpenAI chat-completions protocol. `chatPath`
+// overrides the default "/chat/completions" path for providers (MiniMax)
+// that expose a compatible payload on a non-standard route.
+const OPENAI_COMPATIBLE_PROVIDERS = {
+  openai: {
+    endpointSetting: "aiEndpoint",
+    apiKeySetting: "aiApiKey",
+    modelSetting: "aiModel",
+    defaultModel: ""
+  },
+  "openai-v1": {
+    endpoint: "https://api.openai.com/v1",
+    apiKeySetting: "openaiApiKey",
+    modelSetting: "openaiModel",
+    defaultModel: "gpt-4o-mini"
+  },
+  gemini: {
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/openai",
+    apiKeySetting: "geminiApiKey",
+    modelSetting: "geminiModel",
+    defaultModel: "gemini-1.5-flash"
+  },
+  deepseek: {
+    endpoint: "https://api.deepseek.com/v1",
+    apiKeySetting: "deepseekApiKey",
+    modelSetting: "deepseekModel",
+    defaultModel: "deepseek-chat"
+  },
+  qwen: {
+    endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    apiKeySetting: "qwenApiKey",
+    modelSetting: "qwenModel",
+    defaultModel: "qwen-vl-plus"
+  },
+  zhipu: {
+    endpoint: "https://open.bigmodel.cn/api/paas/v4",
+    apiKeySetting: "zhipuApiKey",
+    modelSetting: "zhipuModel",
+    defaultModel: "glm-4"
+  },
+  minimax: {
+    endpoint: "https://api.minimax.chat/v1",
+    chatPath: "/text/chatcompletion_v2",
+    apiKeySetting: "minimaxApiKey",
+    modelSetting: "minimaxModel",
+    defaultModel: "abab6.5s-chat"
+  }
 };
-
-const SECRET_STORAGE_KEYS = Object.keys(SECRET_SETTINGS_DEFAULTS);
-let secretMigrationPromise = null;
-
-const OCR_LANGUAGE_MAP = {
-  en: "eng",
-  "zh-CN": "chi_sim",
-  "zh-Hans": "chi_sim",
-  ja: "jpn",
-  ko: "kor",
-  fr: "fra",
-  es: "spa",
-  de: "deu",
-  it: "ita",
-  pt: "por",
-  ru: "rus"
-};
-
-// No offscreen document needed for Vision API
 
 chrome.action.setBadgeBackgroundColor({ color: "#2563eb" });
 
@@ -162,122 +182,59 @@ async function injectContentScripts(tabId) {
   });
 }
 
+async function fetchWithTimeout(url, options) {
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+  } catch (error) {
+    if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      throw new Error(`The request timed out after ${Math.round(REQUEST_TIMEOUT_MS / 1000)}s. Check the provider endpoint and your network.`);
+    }
+    throw error;
+  }
+}
+
 async function translateText(text) {
   const cleanedText = typeof text === "string" ? text.trim() : "";
   if (!cleanedText) {
     throw new Error("No text was found inside the selected region.");
   }
 
-  const settings = await storageGet(DEFAULT_SETTINGS);
+  const settings = await getStoredSettings();
   const provider = settings.provider || DEFAULT_SETTINGS.provider;
-  const sourceLanguage = normalizeProviderLanguageCode(
-    provider,
-    normalizeSourceLanguage(settings.sourceLanguage),
-    true
-  );
-  const targetLanguage = normalizeProviderLanguageCode(
-    provider,
-    settings.targetLanguage || DEFAULT_SETTINGS.targetLanguage,
-    false
-  );
-  const effectiveSourceLanguage =
-    provider === "mymemory"
-      ? resolveMyMemorySourceLanguage(sourceLanguage, cleanedText)
-      : sourceLanguage;
+  const sourceLanguage = normalizeSourceLanguage(settings.sourceLanguage);
+  const targetLanguage = settings.targetLanguage || DEFAULT_SETTINGS.targetLanguage;
   let translatedText = "";
 
-  switch (provider) {
-    case "google":
-      translatedText = await translateWithGoogle(
-        cleanedText,
-        targetLanguage,
-        settings.googleApiKey || settings.apiKey
-      );
-      break;
-    case "libretranslate":
-      translatedText = await translateWithLibreTranslate(
-        cleanedText,
-        sourceLanguage,
-        targetLanguage,
-        settings.libreEndpoint,
-        settings.libreApiKey
-      );
-      break;
-    case "mymemory":
-      translatedText = await translateWithMyMemory(
-        cleanedText,
-        effectiveSourceLanguage,
-        targetLanguage,
-        settings.myMemoryEmail
-      );
-      break;
-    case "openai":
-      translatedText = await translateWithOpenAICompatible(
-        cleanedText,
-        sourceLanguage,
-        targetLanguage,
-        settings.aiEndpoint,
-        settings.aiModel,
-        settings.aiApiKey || settings.apiKey,
-        settings.aiSystemPrompt
-      );
-      break;
-    case "openai-v1":
-      translatedText = await translateWithOpenAICompatible(
-        cleanedText,
-        sourceLanguage,
-        targetLanguage,
-        "https://api.openai.com/v1",
-        settings.openaiModel || "gpt-4o-mini",
-        settings.openaiApiKey || settings.apiKey,
-        settings.aiSystemPrompt
-      );
-      break;
-    case "gemini":
-      translatedText = await translateWithOpenAICompatible(
-        cleanedText,
-        sourceLanguage,
-        targetLanguage,
-        "https://generativelanguage.googleapis.com/v1beta/openai",
-        settings.geminiModel || "gemini-1.5-flash",
-        settings.geminiApiKey || settings.apiKey,
-        settings.aiSystemPrompt
-      );
-      break;
-    case "claude":
-      translatedText = await translateWithClaudeText(
-        cleanedText,
-        sourceLanguage,
-        targetLanguage,
-        settings.claudeApiKey || settings.apiKey,
-        settings.claudeModel || "claude-3-5-sonnet-20240620",
-        settings.aiSystemPrompt
-      );
-      break;
-    case "qwen":
-      translatedText = await translateWithOpenAICompatible(
-        cleanedText,
-        sourceLanguage,
-        targetLanguage,
-        "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        settings.qwenModel || "qwen-vl-plus",
-        settings.qwenApiKey || settings.apiKey,
-        settings.aiSystemPrompt
-      );
-      break;
-    case "zhipu":
-      translatedText = await translateWithOpenAICompatible(
-        cleanedText,
-        sourceLanguage,
-        targetLanguage,
-        "https://open.bigmodel.cn/api/paas/v4",
-        settings.zhipuModel || "glm-4",
-        settings.zhipuApiKey || settings.apiKey,
-        settings.aiSystemPrompt
-      );
-      break;
-    default:
-      throw new Error(`Unsupported translation provider: ${provider}`);
+  // Custom system prompt only applies to the universal proxy provider;
+  // built-in providers always use the auto-generated translation prompt.
+  const systemPromptOverride = provider === "openai" ? settings.aiSystemPrompt : "";
+
+  const compatProvider = OPENAI_COMPATIBLE_PROVIDERS[provider];
+  if (compatProvider) {
+    translatedText = await translateWithOpenAICompatible(
+      cleanedText,
+      sourceLanguage,
+      targetLanguage,
+      resolveCompatEndpoint(compatProvider, settings),
+      resolveCompatModel(compatProvider, settings),
+      resolveCompatApiKey(compatProvider, settings),
+      systemPromptOverride,
+      compatProvider.chatPath
+    );
+  } else if (provider === "claude") {
+    translatedText = await translateWithClaudeText(
+      cleanedText,
+      sourceLanguage,
+      targetLanguage,
+      settings.claudeApiKey || settings.apiKey,
+      settings.claudeModel || DEFAULT_CLAUDE_MODEL,
+      ""
+    );
+  } else {
+    throw new Error(`Unsupported translation provider: ${provider}. Open the TuringAnchor options page and choose an AI provider.`);
   }
 
   return {
@@ -286,111 +243,22 @@ async function translateText(text) {
   };
 }
 
-async function translateWithGoogle(text, targetLanguage, apiKeyValue) {
-  const apiKey = (apiKeyValue || "").trim();
-  if (!apiKey) {
-    throw new Error("Add your Google Cloud Translation API key in the TuringAnchor options page first.");
+function resolveCompatEndpoint(compatProvider, settings) {
+  if (compatProvider.endpointSetting) {
+    return settings[compatProvider.endpointSetting] || DEFAULT_SETTINGS[compatProvider.endpointSetting];
   }
 
-  const response = await fetch(`https://translation.googleapis.com/language/translate/v2?key=${encodeURIComponent(apiKey)}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      q: text,
-      target: targetLanguage,
-      format: "text"
-    })
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(extractErrorMessage(payload, response.status));
-  }
-
-  const translatedText =
-    payload &&
-    payload.data &&
-    payload.data.translations &&
-    payload.data.translations[0] &&
-    payload.data.translations[0].translatedText;
-
-  if (!translatedText) {
-    throw new Error("The translation service returned an empty response.");
-  }
-
-  return translatedText;
+  return compatProvider.endpoint;
 }
 
-async function translateWithLibreTranslate(text, sourceLanguage, targetLanguage, endpointValue, apiKeyValue) {
-  const endpoint = normalizeBaseUrl(endpointValue || DEFAULT_SETTINGS.libreEndpoint);
-  if (!endpoint) {
-    throw new Error("Use an https LibreTranslate endpoint, or a local loopback http endpoint such as http://127.0.0.1:5050.");
-  }
-
-  const body = new URLSearchParams({
-    q: text,
-    source: sourceLanguage,
-    target: targetLanguage,
-    format: "text"
-  });
-  const apiKey = (apiKeyValue || "").trim();
-  if (apiKey) {
-    body.set("api_key", apiKey);
-  }
-
-  const response = await fetch(`${endpoint}/translate`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded"
-    },
-    body
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(extractErrorMessage(payload, response.status));
-  }
-
-  const translatedText = payload && payload.translatedText;
-  if (!translatedText) {
-    throw new Error("LibreTranslate returned an empty response.");
-  }
-
-  return translatedText;
+function resolveCompatModel(compatProvider, settings) {
+  const configured = compatProvider.modelSetting ? settings[compatProvider.modelSetting] : "";
+  return configured || compatProvider.defaultModel;
 }
 
-async function translateWithMyMemory(text, sourceLanguage, targetLanguage, emailValue) {
-  const url = new URL("https://api.mymemory.translated.net/get");
-  url.searchParams.set("q", text);
-  url.searchParams.set("langpair", `${sourceLanguage}|${targetLanguage}`);
-  url.searchParams.set("mt", "1");
-
-  const email = (emailValue || "").trim();
-  if (email) {
-    url.searchParams.set("de", email);
-  }
-
-  const response = await fetch(url.toString(), {
-    method: "GET"
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(extractErrorMessage(payload, response.status));
-  }
-
-  const translatedText =
-    payload &&
-    payload.responseData &&
-    payload.responseData.translatedText;
-
-  if (!translatedText) {
-    throw new Error("MyMemory returned an empty response.");
-  }
-
-  return translatedText;
+function resolveCompatApiKey(compatProvider, settings) {
+  const configured = compatProvider.apiKeySetting ? settings[compatProvider.apiKeySetting] : "";
+  return configured || settings.apiKey;
 }
 
 async function translateWithOpenAICompatible(
@@ -400,7 +268,8 @@ async function translateWithOpenAICompatible(
   endpointValue,
   modelValue,
   apiKeyValue,
-  systemPromptValue
+  systemPromptValue,
+  chatPathValue
 ) {
   const apiKey = (apiKeyValue || "").trim();
   if (!apiKey) {
@@ -417,17 +286,10 @@ async function translateWithOpenAICompatible(
     throw new Error("Use an https OpenAI-compatible base URL, or a local loopback http endpoint.");
   }
 
-  const sourceLabel = sourceLanguage === "auto" ? "the source language automatically detected from the text" : sourceLanguage;
-  const systemPrompt = (systemPromptValue || "").trim() || "You are a translation engine. Return only the translated text with no explanations, quotes, or labels.";
-  const userPrompt = [
-    `Translate the following text from ${sourceLabel} to ${targetLanguage}.`,
-    "Preserve meaning, tone, names, and formatting as much as possible.",
-    "Return only the translation.",
-    "",
-    text
-  ].join("\n");
+  const chatPath = chatPathValue || "/chat/completions";
+  const systemPrompt = buildTranslationSystemPrompt(sourceLanguage, targetLanguage, systemPromptValue);
 
-  const response = await fetch(`${endpoint}/chat/completions`, {
+  const response = await fetchWithTimeout(`${endpoint}${chatPath}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -435,16 +297,10 @@ async function translateWithOpenAICompatible(
     },
     body: JSON.stringify({
       model,
-      temperature: 0.2,
+      temperature: 0.3,
       messages: [
-        {
-          role: "system",
-          content: systemPrompt
-        },
-        {
-          role: "user",
-          content: userPrompt
-        }
+        { role: "system", content: systemPrompt },
+        { role: "user", content: text }
       ]
     })
   });
@@ -475,38 +331,22 @@ async function translateWithClaudeText(
     throw new Error("Add your Anthropic API key in the TuringAnchor options page first.");
   }
 
-  const model = (modelValue || "").trim() || "claude-3-5-sonnet-20240620";
-  const sourceLabel =
-    sourceLanguage === "auto"
-      ? "the source language automatically detected from the text"
-      : sourceLanguage;
-  const systemPrompt =
-    (systemPromptValue || "").trim() ||
-    "You are a translation engine. Return only the translated text with no explanations, quotes, or labels.";
+  const model = (modelValue || "").trim() || DEFAULT_CLAUDE_MODEL;
+  const systemPrompt = buildTranslationSystemPrompt(sourceLanguage, targetLanguage, systemPromptValue);
 
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
+  const response = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01"
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true"
     },
     body: JSON.stringify({
       model,
-      max_tokens: 1024,
+      max_tokens: 4096,
       system: systemPrompt,
-      messages: [
-        {
-          role: "user",
-          content: [
-            `Translate the following text from ${sourceLabel} to ${targetLanguage}.`,
-            "Preserve meaning, tone, names, and formatting as much as possible.",
-            "Return only the translation.",
-            "",
-            text
-          ].join("\n")
-        }
-      ]
+      messages: [{ role: "user", content: text }]
     })
   });
 
@@ -530,7 +370,8 @@ async function translateImageWithOpenAICompatible(
   endpointValue,
   modelValue,
   apiKeyValue,
-  systemPromptValue
+  systemPromptValue,
+  chatPathValue
 ) {
   const apiKey = (apiKeyValue || "").trim();
   if (!apiKey) {
@@ -547,10 +388,13 @@ async function translateImageWithOpenAICompatible(
     throw new Error("Use an https Image/PDF OCR base URL, or a local loopback http endpoint.");
   }
 
-  const sourceLabel = sourceLanguage === "auto" ? "the source language detected from the image" : sourceLanguage;
-  const systemPrompt = (systemPromptValue || "").trim() || "You are an expert OCR and translation engine. Identify and translate all text visible in this selection, including large titles, headers, and stylized fonts. Return only the translated text, preserving paragraph breaks.";
+  const chatPath = chatPathValue || "/chat/completions";
+  const targetLabel = languageDisplayName(targetLanguage);
+  const trimmedOverride = (systemPromptValue || "").trim();
+  const systemPrompt = trimmedOverride
+    || `You are a professional OCR translator. Read the text in the image and translate it into ${targetLabel}. Output only the translation, nothing else.`;
 
-  const response = await fetch(`${endpoint}/chat/completions`, {
+  const response = await fetchWithTimeout(`${endpoint}${chatPath}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -558,7 +402,7 @@ async function translateImageWithOpenAICompatible(
     },
     body: JSON.stringify({
       model,
-      temperature: 0.2,
+      temperature: 0.3,
       messages: [
         {
           role: "system",
@@ -569,12 +413,7 @@ async function translateImageWithOpenAICompatible(
           content: [
             {
               type: "text",
-              text: [
-                `Read any visible text inside this selected image region and translate it from ${sourceLabel} to ${targetLanguage}.`,
-                "Return only the translated text.",
-                "Preserve paragraph breaks and sentence order.",
-                "Do not add explanations, notes, or labels."
-              ].join("\n")
+              text: `Translate the text in this image into ${targetLabel}.`
             },
             {
               type: "image_url",
@@ -609,12 +448,16 @@ async function translateImageWithClaude(
   model,
   systemPrompt
 ) {
-  const [header, base64Data] = imageDataUrl.split(",");
-  const mediaType = header.match(/:(.*?);/)[1];
+  const [header, base64Data] = String(imageDataUrl || "").split(",");
+  const mediaTypeMatch = header ? header.match(/:(.*?);/) : null;
+  if (!mediaTypeMatch || !base64Data) {
+    throw new Error("TuringAnchor could not parse the captured image data.");
+  }
+  const mediaType = mediaTypeMatch[1];
 
   const payload = {
-    model: model || "claude-3-5-sonnet-20240620",
-    max_tokens: 1024,
+    model: model || DEFAULT_CLAUDE_MODEL,
+    max_tokens: 4096,
     messages: [
       {
         role: "user",
@@ -629,47 +472,114 @@ async function translateImageWithClaude(
           },
           {
             type: "text",
-            text: `${systemPrompt || "Translate the text in the image into " + targetLanguage + ". Only return the translated text. Maintain original layout as much as possible."}\nSource language: ${sourceLanguage || "auto"}\nTarget language: ${targetLanguage}`
+            text: `Translate the text in this image into ${languageDisplayName(targetLanguage)}. Output only the translation, nothing else.`
           }
         ]
       }
     ]
   };
 
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
+  const response = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01"
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true"
     },
     body: JSON.stringify(payload)
   });
 
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(`Claude Vision API error: ${response.status} - ${errorBody}`);
+    throw new Error(extractErrorMessage(data, response.status));
   }
 
-  const data = await response.json();
-  const translatedTextResult = data.content?.[0]?.text || "";
-  return translatedTextResult;
+  return extractClaudeText(data);
+}
+
+// OCR-only: the vision model reads and returns the raw text from the image
+// without translating. The extracted text is then handed to the configured
+// text provider for translation (two-stage pipeline).
+async function extractImageTextWithOpenAICompatible(
+  imageDataUrl,
+  endpointValue,
+  modelValue,
+  apiKeyValue,
+  systemPromptValue,
+  chatPathValue
+) {
+  const apiKey = (apiKeyValue || "").trim();
+  if (!apiKey) {
+    throw new Error("Add your Vision API key in the TuringAnchor options page first.");
+  }
+
+  const model = (modelValue || "").trim();
+  if (!model) {
+    throw new Error("Add a vision-capable model in the Vision Override section first.");
+  }
+
+  const endpoint = normalizeBaseUrl(endpointValue || DEFAULT_SETTINGS.ocrEndpoint);
+  if (!endpoint) {
+    throw new Error("Use an https Vision base URL, or a local loopback http endpoint.");
+  }
+
+  const chatPath = chatPathValue || "/chat/completions";
+  const systemPrompt = (systemPromptValue || "").trim()
+    || "You are an OCR engine. Extract and return all the text visible in the image exactly as written. Do not translate, summarize, explain, or add anything. Ignore text that is only partially visible at the edges. Output only the extracted text.";
+
+  const response = await fetchWithTimeout(`${endpoint}${chatPath}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0,
+      messages: [
+        {
+          role: "system",
+          content: systemPrompt
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Extract all readable text from this image exactly as it appears. Do not translate it."
+            },
+            {
+              type: "image_url",
+              image_url: {
+                url: imageDataUrl
+              }
+            }
+          ]
+        }
+      ]
+    })
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(extractErrorMessage(payload, response.status));
+  }
+
+  const extractedText = extractChatCompletionText(payload);
+  if (!extractedText) {
+    throw new Error("The vision model did not return any text from the image.");
+  }
+
+  return extractedText;
 }
 
 async function captureAndOcr(message, sender) {
   const captureRequest = validateCaptureRequest(message, sender);
-  const settings = await storageGet(DEFAULT_SETTINGS);
+  const settings = await getStoredSettings();
   const provider = settings.provider || DEFAULT_SETTINGS.provider;
-  const sourceLanguage = normalizeProviderLanguageCode(
-    provider,
-    normalizeSourceLanguage(settings.sourceLanguage),
-    true
-  );
-  const targetLanguage = normalizeProviderLanguageCode(
-    provider,
-    settings.targetLanguage || DEFAULT_SETTINGS.targetLanguage,
-    false
-  );
+  const sourceLanguage = normalizeSourceLanguage(settings.sourceLanguage);
+  const targetLanguage = settings.targetLanguage || DEFAULT_SETTINGS.targetLanguage;
 
   const imageDataUrl = await captureSelectionImage(
     captureRequest.windowId,
@@ -678,20 +588,35 @@ async function captureAndOcr(message, sender) {
     message.frameOffset
   );
 
-  // Intelligent OCR settings resolution
   const useManual = Boolean(settings.useCustomOcr);
-  const ocrSettings = useManual
-    ? {
-        endpoint: settings.ocrEndpoint,
-        apiKey: settings.ocrApiKey,
-        model: settings.ocrModel,
-        systemPrompt: settings.ocrSystemPrompt
-      }
-    : resolveAutomaticOcrSettings(provider, settings);
 
+  // Two-stage pipeline: the vision model only extracts the raw text from the
+  // image, then the configured text provider (e.g. DeepSeek) translates it.
+  // This lets a non-vision translator handle image/PDF content.
+  if (useManual) {
+    if (!(settings.ocrApiKey && settings.ocrModel && settings.ocrEndpoint)) {
+      throw new Error(
+        "Enable Manual Vision Override and fill in the Vision Base URL, API key, and model name for image and PDF translation."
+      );
+    }
+
+    const extractedText = await extractImageTextWithOpenAICompatible(
+      imageDataUrl,
+      settings.ocrEndpoint,
+      settings.ocrModel,
+      settings.ocrApiKey,
+      settings.ocrSystemPrompt
+    );
+
+    // Hand the extracted text to the normal text-translation pipeline.
+    return await translateText(extractedText);
+  }
+
+  // Automatic path: a vision-capable provider reads AND translates in one call.
+  const ocrSettings = resolveAutomaticOcrSettings(provider, settings);
   if (ocrSettings.apiKey && ocrSettings.model && ocrSettings.endpoint) {
     let translatedText;
-    if (provider === "claude" && !useManual) {
+    if (provider === "claude") {
       translatedText = await translateImageWithClaude(
         imageDataUrl,
         sourceLanguage,
@@ -708,10 +633,11 @@ async function captureAndOcr(message, sender) {
         ocrSettings.endpoint,
         ocrSettings.model,
         ocrSettings.apiKey,
-        ocrSettings.systemPrompt
+        ocrSettings.systemPrompt,
+        ocrSettings.chatPath
       );
     }
-    
+
     return {
       translatedText: decodeEntities(translatedText),
       targetLanguage
@@ -719,8 +645,8 @@ async function captureAndOcr(message, sender) {
   }
 
   throw new Error(
-    "Please configure Vision AI settings in TuringAnchor Options. " +
-    "An API key and compatible model (like google/gemma-3-27b-it:free on OpenRouter) are required for image and PDF translation."
+    "This provider has no vision model for image/PDF translation. " +
+    "Open TuringAnchor Options, enable Manual Vision Override, and add a vision-capable reader (e.g. glm-4v-flash)."
   );
 }
 
@@ -735,86 +661,6 @@ function sendTabMessage(tabId, message) {
       resolve(response);
     });
   });
-}
-
-async function storageGet(defaults) {
-  await ensureSecretStorageMigration();
-  const [syncSettings, localSecrets] = await Promise.all([
-    storageAreaGet(chrome.storage.sync, defaults),
-    storageAreaGet(chrome.storage.local, SECRET_SETTINGS_DEFAULTS)
-  ]);
-
-  return {
-    ...syncSettings,
-    ...localSecrets
-  };
-}
-
-function storageAreaGet(area, defaults) {
-  return new Promise((resolve) => {
-    area.get(defaults, resolve);
-  });
-}
-
-function storageAreaSet(area, values) {
-  return new Promise((resolve) => {
-    area.set(values, resolve);
-  });
-}
-
-function storageAreaRemove(area, keys) {
-  return new Promise((resolve) => {
-    area.remove(keys, resolve);
-  });
-}
-
-function ensureSecretStorageMigration() {
-  if (!secretMigrationPromise) {
-    secretMigrationPromise = migrateLegacySecrets().catch((error) => {
-      console.warn("TuringAnchor failed to migrate local secrets.", error);
-    });
-  }
-
-  return secretMigrationPromise;
-}
-
-async function migrateLegacySecrets() {
-  const [syncSecrets, localSecrets] = await Promise.all([
-    storageAreaGet(chrome.storage.sync, SECRET_SETTINGS_DEFAULTS),
-    storageAreaGet(chrome.storage.local, SECRET_SETTINGS_DEFAULTS)
-  ]);
-
-  const nextLocalSecrets = {};
-  let hasLegacySecrets = false;
-
-  for (const key of SECRET_STORAGE_KEYS) {
-    const syncValue = typeof syncSecrets[key] === "string"
-      ? syncSecrets[key].trim()
-      : "";
-    const localValue = typeof localSecrets[key] === "string"
-      ? localSecrets[key].trim()
-      : "";
-
-    if (!syncValue) {
-      continue;
-    }
-
-    hasLegacySecrets = true;
-    if (!localValue) {
-      nextLocalSecrets[key] = syncValue;
-    }
-  }
-
-  const tasks = [];
-  if (Object.keys(nextLocalSecrets).length > 0) {
-    tasks.push(storageAreaSet(chrome.storage.local, nextLocalSecrets));
-  }
-
-  if (hasLegacySecrets) {
-    tasks.push(storageAreaRemove(chrome.storage.sync, SECRET_STORAGE_KEYS));
-  }
-
-  await Promise.all(tasks);
 }
 
 function validateCaptureRequest(message, sender) {
@@ -858,10 +704,17 @@ async function captureSelectionImage(windowId, selectionRect, viewportSize, fram
     format: "png"
   });
   const screenshotBlob = await fetch(screenshotDataUrl).then((response) => response.blob());
-  const bitmap = await createImageBitmap(screenshotBlob);
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(screenshotBlob);
+  } catch (error) {
+    throw new Error("TuringAnchor failed to decode the captured screenshot.");
+  }
   const scaleX = bitmap.width / viewportSize.width;
   const scaleY = bitmap.height / viewportSize.height;
-  const padding = 12;
+  // Keep the crop margin tight: a generous padding drags neighboring lines
+  // into the crop and the vision model happily translates them too.
+  const padding = 4;
 
   const offsetX = (frameOffset && frameOffset.x) || 0;
   const offsetY = (frameOffset && frameOffset.y) || 0;
@@ -911,67 +764,6 @@ async function blobToDataUrl(blob) {
 function normalizeSourceLanguage(value) {
   const normalized = (value || DEFAULT_SETTINGS.sourceLanguage).trim();
   return normalized || DEFAULT_SETTINGS.sourceLanguage;
-}
-
-function resolveMyMemorySourceLanguage(sourceLanguage, text) {
-  if (sourceLanguage && sourceLanguage !== "auto") {
-    return sourceLanguage;
-  }
-
-  const inferredLanguage = inferMyMemorySourceLanguage(text);
-  if (inferredLanguage) {
-    return inferredLanguage;
-  }
-
-  throw new Error("MyMemory could not infer the source language. Set Source language to a concrete code such as en, ja, or zh-CN.");
-}
-
-function inferMyMemorySourceLanguage(text) {
-  const sample = String(text || "").trim();
-  if (!sample) {
-    return "";
-  }
-
-  if (/[\uac00-\ud7af]/.test(sample)) {
-    return "ko";
-  }
-
-  if (/[\u3040-\u30ff]/.test(sample)) {
-    return "ja";
-  }
-
-  if (/[\u4e00-\u9fff]/.test(sample)) {
-    return "zh-CN";
-  }
-
-  if (/[\u0400-\u04ff]/.test(sample)) {
-    return "ru";
-  }
-
-  if (/[A-Za-z\u00c0-\u024f]/.test(sample)) {
-    return "en";
-  }
-
-  return "";
-}
-
-function normalizeProviderLanguageCode(provider, languageCode, isSource) {
-  const normalized = (languageCode || "").trim();
-  if (!normalized) {
-    return normalized;
-  }
-
-  if (provider === "libretranslate") {
-    if (isSource && normalized === "auto") {
-      return "auto";
-    }
-
-    if (normalized === "zh-CN") {
-      return "zh-Hans";
-    }
-  }
-
-  return normalized;
 }
 
 function normalizeBaseUrl(value) {
@@ -1097,72 +889,58 @@ function extractClaudeText(payload) {
 function resolveAutomaticOcrSettings(provider, settings) {
   const genericKey = settings.ocrApiKey || settings.aiApiKey || settings.apiKey;
 
-  switch (provider) {
-    case "zhipu":
-      return {
-        endpoint: "https://open.bigmodel.cn/api/paas/v4",
-        apiKey: settings.zhipuApiKey || genericKey,
-        model: "glm-4v-flash",
-        systemPrompt: settings.aiSystemPrompt || ""
-      };
-    case "gemini":
-      return {
-        endpoint: "https://generativelanguage.googleapis.com/v1beta/openai",
-        apiKey: settings.geminiApiKey || genericKey,
-        model: settings.geminiModel || "gemini-1.5-flash",
-        systemPrompt: settings.aiSystemPrompt || ""
-      };
-    case "openai-v1":
-      return {
-        endpoint: "https://api.openai.com/v1",
-        apiKey: settings.openaiApiKey || genericKey,
-        model: settings.openaiModel || "gpt-4o-mini",
-        systemPrompt: settings.aiSystemPrompt || ""
-      };
-    case "openai":
-      return {
-        endpoint: settings.aiEndpoint || DEFAULT_SETTINGS.aiEndpoint,
-        apiKey: settings.aiApiKey || genericKey,
-        model: settings.aiModel || "",
-        systemPrompt: settings.aiSystemPrompt || ""
-      };
-    case "claude":
-      return {
-        endpoint: "https://api.anthropic.com",
-        apiKey: settings.claudeApiKey || genericKey,
-        model: settings.claudeModel || "claude-3-5-sonnet-20240620",
-        systemPrompt: settings.aiSystemPrompt || ""
-      };
-    case "qwen":
-      return {
-        endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        apiKey: settings.qwenApiKey || genericKey,
-        model: settings.qwenModel || "qwen-vl-plus",
-        systemPrompt: settings.aiSystemPrompt || ""
-      };
-    case "minimax":
-      return {
-        endpoint: "https://api.minimax.chat/v1/text_generation_v2",
-        apiKey: settings.minimaxApiKey || genericKey,
-        model: settings.minimaxModel || "abab6.5s-chat",
-        systemPrompt: settings.aiSystemPrompt || ""
-      };
-    default:
-      return {
-        endpoint: settings.aiEndpoint || DEFAULT_SETTINGS.aiEndpoint,
-        apiKey: genericKey || "",
-        model: settings.aiModel || "",
-        systemPrompt: settings.aiSystemPrompt || ""
-      };
+  // These providers have no vision-capable default model, so image/PDF
+  // translation requires the manual Vision override instead.
+  if (provider === "deepseek" || provider === "minimax") {
+    return {
+      endpoint: "",
+      apiKey: "",
+      model: "",
+      systemPrompt: ""
+    };
   }
+
+  if (provider === "claude") {
+    return {
+      endpoint: "https://api.anthropic.com",
+      apiKey: settings.claudeApiKey || genericKey,
+      model: settings.claudeModel || DEFAULT_CLAUDE_MODEL,
+      systemPrompt: ""
+    };
+  }
+
+  const compatProvider = OPENAI_COMPATIBLE_PROVIDERS[provider];
+  if (compatProvider) {
+    // Zhipu's configurable text model (e.g. glm-4) is not vision-capable, so
+    // OCR always uses its flash vision model regardless of the text setting.
+    const model = provider === "zhipu"
+      ? "glm-4v-flash"
+      : resolveCompatModel(compatProvider, settings);
+
+    return {
+      endpoint: resolveCompatEndpoint(compatProvider, settings),
+      apiKey: resolveCompatApiKey(compatProvider, settings) || genericKey,
+      model,
+      systemPrompt: "",
+      chatPath: compatProvider.chatPath
+    };
+  }
+
+  return {
+    endpoint: settings.aiEndpoint || DEFAULT_SETTINGS.aiEndpoint,
+    apiKey: genericKey || "",
+    model: settings.aiModel || "",
+    systemPrompt: ""
+  };
 }
 
 function decodeEntities(value) {
+  // Decode &amp; last so double-escaped sequences like &amp;lt; resolve correctly.
   return value
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, "\"")
     .replace(/&#39;/g, "'")
-    .replace(/&#x2F;/g, "/");
+    .replace(/&#x2F;/g, "/")
+    .replace(/&amp;/g, "&");
 }

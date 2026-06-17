@@ -78,6 +78,7 @@
     .ta-selection-box {
       position: fixed;
       border: 2px dashed #2563eb;
+      border-radius: 4px;
       background: rgba(37, 99, 235, 0.14);
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
       z-index: 2;
@@ -96,14 +97,35 @@
       flex-direction: column;
       gap: 14px;
       padding: 16px 16px 18px;
-      border: 0;
+      border: 1px solid rgba(63, 46, 30, 0.08);
       border-radius: 18px;
       background: rgba(248, 244, 236, 0.97);
       color: #2f241c;
-      box-shadow: 0 20px 48px rgba(45, 31, 18, 0.14);
+      box-shadow:
+        0 2px 6px rgba(45, 31, 18, 0.08),
+        0 20px 48px rgba(45, 31, 18, 0.16);
       backdrop-filter: blur(14px);
       isolation: isolate;
       z-index: 2147483647;
+      animation: ta-panel-in 0.18s ease-out;
+    }
+
+    @keyframes ta-panel-in {
+      from {
+        opacity: 0;
+        transform: translateY(6px) scale(0.98);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .ta-panel {
+        animation: none;
+      }
     }
 
     .ta-panel,
@@ -138,11 +160,21 @@
       height: 28px;
       border-radius: 999px;
       cursor: pointer !important;
+      transition: background-color 0.12s ease, color 0.12s ease;
     }
 
     .ta-panel-close:hover {
       background: rgba(72, 53, 35, 0.08);
       color: #2f241c;
+    }
+
+    .ta-panel-close:active {
+      background: rgba(72, 53, 35, 0.16);
+    }
+
+    .ta-panel-close:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 1px;
     }
 
     .ta-panel-section {
@@ -159,6 +191,12 @@
 
     .ta-panel-error {
       color: #b42318;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(180, 35, 24, 0.06);
+      border: 1px solid rgba(180, 35, 24, 0.18);
+      font-size: 13px;
+      line-height: 1.6;
     }
 
     .ta-spinner {
@@ -396,7 +434,10 @@
     const scrollGutter = document.createElement("div");
     scrollGutter.className = "ta-scroll-gutter ta-hidden";
     scrollGutter.setAttribute("aria-hidden", "true");
-    scrollGutter.innerHTML = '<div class="ta-scroll-gutter-label">SCROLL</div>';
+    const scrollLabel = document.createElement("div");
+    scrollLabel.className = "ta-scroll-gutter-label";
+    scrollLabel.textContent = "SCROLL";
+    scrollGutter.appendChild(scrollLabel);
 
     const panelLayer = document.createElement("div");
     panelLayer.className = "ta-panel-layer";
@@ -662,7 +703,9 @@
     ensureRoots();
 
     const extraction = extractTextFromRectangle(selectionRectViewport);
-    const sourceText = extraction.text;
+    // Treat punctuation-only extractions (stray footnote markers, bullets)
+    // as "no text" so the screenshot/vision path handles them instead.
+    const sourceText = /[\p{L}\p{N}]/u.test(extraction.text) ? extraction.text : "";
     const sessionId = `ta-session-${Date.now()}-${state.sessionCounter + 1}`;
     state.sessionCounter += 1;
 
@@ -829,20 +872,26 @@
     panel.style.top = `${position.top}px`;
   }
 
+  let panelSyncScheduled = false;
+
   function syncPanelsToViewport() {
-    if (state.sessions.size === 0) {
+    if (panelSyncScheduled || state.sessions.size === 0) {
       return;
     }
 
-    for (const session of state.sessions.values()) {
-      const bounded = clampPanelPositionViewport(
-        session.panelElement,
-        session.panelPositionViewport.left,
-        session.panelPositionViewport.top
-      );
-      session.panelPositionViewport = bounded;
-      applyPanelPosition(session.panelElement, bounded);
-    }
+    panelSyncScheduled = true;
+    window.requestAnimationFrame(() => {
+      panelSyncScheduled = false;
+      for (const session of state.sessions.values()) {
+        const bounded = clampPanelPositionViewport(
+          session.panelElement,
+          session.panelPositionViewport.left,
+          session.panelPositionViewport.top
+        );
+        session.panelPositionViewport = bounded;
+        applyPanelPosition(session.panelElement, bounded);
+      }
+    });
   }
 
   function updatePanelTranslation(session, text, isError) {
@@ -851,20 +900,30 @@
   }
 
   async function translateImageSelection(selectionRectViewport) {
-    return sendRuntimeMessage({
-      type: "TA_CAPTURE_AND_OCR",
-      selectionRect: {
-        left: selectionRectViewport.left,
-        top: selectionRectViewport.top,
-        width: selectionRectViewport.width,
-        height: selectionRectViewport.height
-      },
-      viewportSize: {
-        width: window.innerWidth,
-        height: window.innerHeight
-      },
-      frameOffset: calculateFrameOffset()
-    });
+    // Hide extension overlay so it does not appear in the screenshot.
+    if (state.captureSurface) state.captureSurface.style.visibility = "hidden";
+    if (state.scrollGutter) state.scrollGutter.style.visibility = "hidden";
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+    try {
+      return await sendRuntimeMessage({
+        type: "TA_CAPTURE_AND_OCR",
+        selectionRect: {
+          left: selectionRectViewport.left,
+          top: selectionRectViewport.top,
+          width: selectionRectViewport.width,
+          height: selectionRectViewport.height
+        },
+        viewportSize: {
+          width: window.innerWidth,
+          height: window.innerHeight
+        },
+        frameOffset: calculateFrameOffset()
+      });
+    } finally {
+      if (state.captureSurface) state.captureSurface.style.visibility = "";
+      if (state.scrollGutter) state.scrollGutter.style.visibility = "";
+    }
   }
 
   function removeSession(sessionId) {
@@ -886,7 +945,10 @@
   }
 
   function extractTextFromRectangle(selectionRect) {
-    const candidateElements = collectCandidateElements(selectionRect);
+    // Per-extraction caches: pages can have thousands of text nodes sharing a
+    // handful of parents, so avoid repeated getComputedStyle / layout reads.
+    const styleCache = new Map();
+    const parentRectCache = new Map();
     const walker = document.createTreeWalker(
       document.body,
       NodeFilter.SHOW_TEXT,
@@ -905,12 +967,27 @@
             return NodeFilter.FILTER_REJECT;
           }
 
-          const computedStyle = window.getComputedStyle(parent);
-          if (computedStyle.display === "none" || computedStyle.visibility === "hidden") {
+          // Coarse reject: text rects always sit inside the parent's bounding
+          // box, so a non-intersecting parent cannot contribute. Skip the
+          // shortcut for boxless parents (e.g. display: contents) whose rect
+          // is 0x0 even though their text renders — let the precise per-node
+          // rect test below decide for those.
+          let parentRect = parentRectCache.get(parent);
+          if (!parentRect) {
+            parentRect = parent.getBoundingClientRect();
+            parentRectCache.set(parent, parentRect);
+          }
+          const parentHasBox = parentRect.width > 0 || parentRect.height > 0;
+          if (parentHasBox && !rectanglesIntersect(selectionRect, parentRect)) {
             return NodeFilter.FILTER_REJECT;
           }
 
-          if (candidateElements.size > 0 && !isRelatedToCandidates(parent, candidateElements)) {
+          let computedStyle = styleCache.get(parent);
+          if (!computedStyle) {
+            computedStyle = window.getComputedStyle(parent);
+            styleCache.set(parent, computedStyle);
+          }
+          if (computedStyle.display === "none" || computedStyle.visibility === "hidden") {
             return NodeFilter.FILTER_REJECT;
           }
 
@@ -919,97 +996,80 @@
       }
     );
 
-    const selectedElements = [];
-    const selectedSet = new Set();
+    const selectedNodes = [];
     let currentNode = walker.nextNode();
 
     while (currentNode) {
-      const parent = currentNode.parentElement;
       const range = document.createRange();
       range.selectNodeContents(currentNode);
 
       const rects = Array.from(range.getClientRects());
       const intersects = rects.some((rect) => rectanglesIntersect(selectionRect, rect));
-      if (intersects && !selectedSet.has(parent)) {
-        selectedSet.add(parent);
-        selectedElements.push(parent);
+      if (intersects) {
+        selectedNodes.push(currentNode);
       }
 
       currentNode = walker.nextNode();
     }
 
-    const outermostElements = selectedElements.filter((element) => {
-      let ancestor = element.parentElement;
-      while (ancestor) {
-        if (selectedSet.has(ancestor)) {
-          return false;
-        }
-        ancestor = ancestor.parentElement;
-      }
-      return true;
-    });
+    // Work at text-node granularity, grouped by nearest block ancestor.
+    // Taking the parent element's innerText instead would drag in entire
+    // sibling paragraphs that merely share a container (e.g. <br>-separated
+    // paragraphs inside one div).
+    const blocks = [];
+    const groupParts = [];
+    let lastBlock = null;
 
-    const text = outermostElements
-      .map((element) => normalizeText(element.innerText || element.textContent || ""))
+    for (const node of selectedNodes) {
+      const block = nearestBlockAncestor(node.parentElement, styleCache);
+      if (block !== lastBlock) {
+        groupParts.push([]);
+        blocks.push(block);
+        lastBlock = block;
+      }
+      groupParts[groupParts.length - 1].push(node.textContent);
+    }
+
+    const text = groupParts
+      .map((parts) => normalizeText(parts.join("")))
       .filter(Boolean)
       .join("\n\n");
 
     return {
       text,
-      elements: outermostElements
+      elements: blocks
     };
   }
 
-  function collectCandidateElements(selectionRect) {
-    const candidates = new Set();
-    const samplePoints = [];
-    const stepX = Math.max(14, Math.min(36, Math.floor(selectionRect.width / 5) || 14));
-    const stepY = Math.max(14, Math.min(36, Math.floor(selectionRect.height / 5) || 14));
+  const BLOCK_DISPLAY_VALUES = new Set([
+    "block",
+    "flow-root",
+    "list-item",
+    "table",
+    "table-row",
+    "table-cell",
+    "table-caption",
+    "flex",
+    "grid"
+  ]);
 
-    for (let x = selectionRect.left; x <= selectionRect.right; x += stepX) {
-      for (let y = selectionRect.top; y <= selectionRect.bottom; y += stepY) {
-        samplePoints.push({ x, y });
-      }
-    }
-
-    samplePoints.push(
-      { x: selectionRect.left, y: selectionRect.top },
-      { x: selectionRect.right, y: selectionRect.top },
-      { x: selectionRect.left, y: selectionRect.bottom },
-      { x: selectionRect.right, y: selectionRect.bottom },
-      { x: selectionRect.left + selectionRect.width / 2, y: selectionRect.top + selectionRect.height / 2 }
-    );
-
-    for (const point of samplePoints) {
-      const sampleX = clamp(point.x, 0, Math.max(0, window.innerWidth - 1));
-      const sampleY = clamp(point.y, 0, Math.max(0, window.innerHeight - 1));
-      const element = getUnderlyingElementFromPoint(sampleX, sampleY);
-      if (!element) {
-        continue;
-      }
-
-      let current = element;
-      let depth = 0;
-      while (current && depth < 6) {
-        candidates.add(current);
-        current = current.parentElement;
-        depth += 1;
-      }
-    }
-
-    return candidates;
-  }
-
-  function isRelatedToCandidates(element, candidates) {
+  function nearestBlockAncestor(element, styleCache) {
     let current = element;
-    while (current) {
-      if (candidates.has(current)) {
-        return true;
+    while (current && current !== document.body) {
+      let style = styleCache.get(current);
+      if (!style) {
+        style = window.getComputedStyle(current);
+        styleCache.set(current, style);
       }
+
+      if (BLOCK_DISPLAY_VALUES.has(style.display)) {
+        return current;
+      }
+
       current = current.parentElement;
     }
 
-    return false;
+    return document.body;
   }
 
   function normalizeText(value) {
@@ -1073,11 +1133,13 @@
   }
 
   function rectanglesIntersect(rectA, rectB) {
-    return !(
-      rectA.right < rectB.left ||
-      rectA.left > rectB.right ||
-      rectA.bottom < rectB.top ||
-      rectA.top > rectB.bottom
+    // Strict overlap: rects that merely touch at an edge do not count,
+    // preventing tightly-packed adjacent lines from being selected.
+    return (
+      rectA.left < rectB.right &&
+      rectA.right > rectB.left &&
+      rectA.top < rectB.bottom &&
+      rectA.bottom > rectB.top
     );
   }
 
@@ -1100,46 +1162,45 @@
     return Boolean(element.closest && element.closest(EXTENSION_UI_SELECTOR));
   }
 
-  function getUnderlyingElementFromPoint(x, y) {
-    if (typeof document.elementsFromPoint === "function") {
-      const elements = document.elementsFromPoint(x, y);
-      for (const element of elements) {
-        if (!isExtensionUiElement(element)) {
-          return element;
-        }
-      }
-      return null;
-    }
-
-    const element = document.elementFromPoint(x, y);
-    if (!isExtensionUiElement(element)) {
-      return element;
-    }
-
-    return null;
-  }
-
   function clamp(value, min, max) {
     return Math.min(Math.max(value, min), max);
   }
 
   function storageGet(defaults) {
-    return new Promise((resolve) => {
-      chrome.storage.sync.get(defaults, resolve);
+    return new Promise((resolve, reject) => {
+      chrome.storage.sync.get(defaults, (result) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+        } else {
+          resolve(result);
+        }
+      });
     });
   }
 
   function sendRuntimeMessage(message) {
     return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage(message, (response) => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-          return;
-        }
+      try {
+        chrome.runtime.sendMessage(message, (response) => {
+          if (chrome.runtime.lastError) {
+            reject(toFriendlyRuntimeError(chrome.runtime.lastError.message));
+            return;
+          }
 
-        resolve(response);
-      });
+          resolve(response);
+        });
+      } catch (error) {
+        reject(toFriendlyRuntimeError(error && error.message));
+      }
     });
+  }
+
+  function toFriendlyRuntimeError(message) {
+    if (message && message.includes("Extension context invalidated")) {
+      return new Error("TuringAnchor was updated or reloaded. Refresh this page and select again.");
+    }
+
+    return new Error(message || "TuringAnchor could not reach its background service.");
   }
   function calculateFrameOffset() {
     let offsetX = 0;
